@@ -1,0 +1,343 @@
+using FluentGit.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Windows.ApplicationModel.DataTransfer;
+using static FluentGit.Views.HistoryVisuals;
+
+namespace FluentGit.Views;
+
+public sealed partial class HistoryView : UserControl
+{
+    private const int PageSize = 150;
+    private GitRepository? _repository;
+    private string? _revision, _fileScope, _fileRevision;
+    private string? _jumpLabel;
+    private bool _directoryScope, _includeStashes = true;
+    private bool _includeTags = true, _includeReflog, _firstParent, _activeBranchOnly;
+    private bool _searchDiff, _foldDefault;
+    private readonly HashSet<string> _foldOverrides = new(StringComparer.Ordinal);
+    private readonly Button _historyTools = Icon("\uE712", "历史导航与操作");
+    private readonly RowDefinition _detailsRow = new() { Height = new GridLength(1, GridUnitType.Star) };
+    private readonly Border _detailsCard;
+    private readonly PaneDivider _divider;
+    private double _detailWeight = 1;
+    private CancellationToken _outerToken;
+    private CancellationTokenSource? _query, _detailRead, _fileRead;
+    private readonly List<GitCommit> _matches = [];
+    private readonly TextBox _search = new() { PlaceholderText = "搜索说明、作者、路径或哈希", MinWidth = 130, Width = 230, Height = 34 };
+    private readonly ListView _history = List(HistoryTemplate());
+    private readonly TextBlock _scope = Text("", 12, foreground: Muted);
+    private readonly TextBlock _count = Text("", 12, foreground: Muted);
+    private readonly TextBlock _empty = Text("尚无提交", 14, foreground: Muted);
+    private readonly Button _more = new() { Content = "加载更多", Padding = new Thickness(8, 1, 8, 1), MinHeight = 24 };
+    private readonly Button _back = Icon("\uE72B", "返回分支历史");
+    private readonly TextBlock _title = Text("提交历史", 26, true);
+    private readonly TextBlock _graphColumn = Text("图", 11, true, Muted);
+    private readonly TextBlock _authorColumn = Text("作者", 11, true, Muted);
+    private readonly TextBlock _dateColumn = Text("日期", 11, true, Muted);
+    private int _readCount;
+    private bool _canLoadMore, _isReading, _ignoreSearch;
+    private bool? _showAuthor, _showDate;
+    private GitCommit? Selected => (_history.SelectedItem as HistoryGraphRow)?.Commit;
+
+    public HistoryView()
+    {
+        var page = new Grid { Padding = new Thickness(20, 16, 20, 16), RowSpacing = 12 };
+        Rows(page, Auto, Star(1.05));
+        page.RowDefinitions.Add(_detailsRow);
+        var heading = Grid(Auto, Star(), Auto, Auto);
+        _back.Visibility = Visibility.Collapsed;
+        _back.Click += async (_, _) => { _fileScope = _fileRevision = _jumpLabel = null; _directoryScope = false; await QueryAsync(reset: true); };
+        Put(heading, _back);
+        var titles = new StackPanel { Spacing = 1 };
+        titles.Children.Add(_title);
+        titles.Children.Add(_scope);
+        Put(heading, titles, col: 1);
+        _search.VerticalAlignment = VerticalAlignment.Center;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_search, "搜索提交");
+        _search.TextChanged += async (_, _) => { if (!_ignoreSearch) await QueryAsync(reset: true, debounce: true); };
+        Put(heading, _search, col: 2);
+        _historyTools.Click += (_, _) => NavigationMenu().ShowAt(_historyTools);
+        Put(heading, _historyTools, col: 3);
+        Put(page, heading);
+
+        var panel = new Grid();
+        Rows(panel, Auto, Star(), Auto);
+        var columns = Grid(Auto, Star(), Auto, Auto, Auto);
+        columns.ColumnSpacing = 8;
+        _graphColumn.Width = 20;
+        _authorColumn.Width = 88;
+        _dateColumn.Width = 40;
+        var hashColumn = Text("哈希", 11, true, Muted);
+        hashColumn.Width = 76;
+        Put(columns, _graphColumn);
+        Put(columns, Text("提交说明", 11, true, Muted), col: 1);
+        Put(columns, _authorColumn, col: 2);
+        Put(columns, hashColumn, col: 3);
+        Put(columns, _dateColumn, col: 4);
+        var header = new Border { Background = HistoryVisuals.Canvas, BorderBrush = Stroke, BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(12, 7, 12, 7), Child = columns };
+        Put(panel, header);
+        _history.SelectionChanged += async (_, _) => await SelectCommitAsync();
+        Shortcut(_history, Windows.System.VirtualKey.Space, Windows.System.VirtualKeyModifiers.None, CommitInfoAsync);
+        Shortcut(_history, Windows.System.VirtualKey.Left, Windows.System.VirtualKeyModifiers.None, () => SetFolded(true));
+        Shortcut(_history, Windows.System.VirtualKey.Right, Windows.System.VirtualKeyModifiers.None, () => SetFolded(false));
+        Shortcut(this, Windows.System.VirtualKey.G, Windows.System.VirtualKeyModifiers.Control, JumpDialogAsync);
+        _history.RightTapped += (_, args) =>
+        {
+            if (args.OriginalSource is not DependencyObject origin || ItemAt(origin, _history) is not ListViewItem item) return;
+            _history.SelectedItem = _history.ItemFromContainer(item);
+            var menu = CommitMenu();
+            if (menu != null) menu.ShowAt(_history, new FlyoutShowOptions { Position = args.GetPosition(_history) });
+            args.Handled = true;
+        };
+        Put(panel, _history, row: 1);
+        _empty.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.TextWrapping = TextWrapping.Wrap;
+        _empty.Margin = new Thickness(16);
+        Put(panel, _empty, row: 1);
+        var footer = Grid(Star(), Auto);
+        footer.Padding = new Thickness(12, 3, 8, 3);
+        Put(footer, _count);
+        _more.FontSize = 12;
+        _more.Visibility = Visibility.Collapsed;
+        _more.Click += async (_, _) => await QueryAsync(reset: false);
+        Put(footer, _more, col: 1);
+        Put(panel, new Border { Child = footer, BorderBrush = Stroke, BorderThickness = new Thickness(0, 1, 0, 0), MinHeight = 28 }, row: 2);
+        Put(page, Card(panel), row: 1);
+        _detailsCard = BuildInspector();
+        Put(page, _detailsCard, row: 2);
+        var commitsRow = page.RowDefinitions[1];
+        _divider = new PaneDivider(page, false, "调整历史与详情高度", () => commitsRow.ActualHeight, height =>
+        {
+            double total = commitsRow.ActualHeight + _detailsRow.ActualHeight;
+            if (total < 160 || _detailsCard.Visibility != Visibility.Visible) return;
+            double top = Math.Clamp(height, 80, total - 80);
+            _detailWeight = (total - top) / top * 1.05;
+            _detailsRow.Height = new(_detailWeight, GridUnitType.Star);
+        });
+        Put(page, _divider, row: 1);
+        Content = page;
+
+        SizeChanged += (_, e) =>
+        {
+            _search.Width = e.NewSize.Width < 600 ? 160 : 230;
+            var author = e.NewSize.Width > 630;
+            var date = e.NewSize.Width > 470;
+            if (_showAuthor == author && _showDate == date) return;
+            _showAuthor = author;
+            _showDate = date;
+            _authorColumn.Visibility = author ? Visibility.Visible : Visibility.Collapsed;
+            _dateColumn.Visibility = date ? Visibility.Visible : Visibility.Collapsed;
+            if (_matches.Count > 0) ShowRows(Selected?.Hash);
+        };
+    }
+
+    public event EventHandler? RepositoryChanged;
+    public void FocusSearch() { _search.Focus(FocusState.Programmatic); _search.SelectAll(); }
+
+    public async Task LoadAsync(GitRepository repository, string? revision = null, CancellationToken cancellationToken = default)
+    {
+        var sameScope = _repository?.Root == repository.Root && revision == _revision;
+        if (!sameScope)
+        {
+            _fileScope = _fileRevision = _jumpLabel = null;
+            _directoryScope = false;
+            _ignoreSearch = true;
+            _search.Text = "";
+            _ignoreSearch = false;
+        }
+        _outerToken = cancellationToken;
+        _repository = repository;
+        _revision = revision;
+        await LoadGraphDisplayAsync(repository, cancellationToken);
+        if (_repository != repository) return;
+        await QueryAsync(reset: true, keepExtent: sameScope);
+    }
+
+    private async Task QueryAsync(bool reset, bool debounce = false, bool keepExtent = false)
+    {
+        if (_repository is not { } repo || (!reset && (_isReading || !_canLoadMore))) return;
+        if (_standaloneLayout) SetStandaloneLayout(false);
+        var selected = Selected?.Hash;
+        var previousCount = _matches.Count;
+        var token = Renew(ref _query, _outerToken);
+        if (reset)
+        {
+            _matches.Clear();
+            _readCount = 0;
+            _canLoadMore = true;
+            _history.ItemsSource = null;
+            _empty.Text = "正在读取提交…";
+            _empty.Visibility = Visibility.Visible;
+        }
+        _isReading = true;
+        _more.Visibility = Visibility.Collapsed;
+        _count.Text = "正在读取…";
+        _title.Text = _fileScope is null ? "提交历史" : _directoryScope ? "目录历史" : "文件历史";
+        _scope.Text = _fileScope ?? _jumpLabel ?? (_activeBranchOnly ? "当前分支" : _revision ?? "全部引用");
+        _back.Visibility = _fileScope is null && _jumpLabel is null ? Visibility.Collapsed : Visibility.Visible;
+        var term = _search.Text.Trim();
+        var target = keepExtent ? Math.Max(PageSize, previousCount) : _matches.Count + PageSize;
+        try
+        {
+            if (debounce) await Task.Delay(240, token);
+            var hiddenRefs = await repo.HiddenGraphRefsAsync(token);
+            token.ThrowIfCancellationRequested();
+            while (_canLoadMore && _matches.Count < target)
+            {
+                var batch = term.Length > 0 && _readCount > 0 && _matches.Count == 0 ? PageSize * 4 : PageSize;
+                var scope = _fileRevision ?? (_activeBranchOnly ? "HEAD" : _revision);
+                var page = await repo.HistoryAsync(scope, _readCount, batch, _fileScope, token, _directoryScope, _includeStashes,
+                    _includeTags, _includeReflog, _firstParent, hiddenRefs);
+                token.ThrowIfCancellationRequested();
+                var metadata = page.Where(c => (!_searchDiff || term.Length == 0) && Matches(c, term)).Select(c => c.Hash).ToHashSet();
+                var other = page.Where(c => !metadata.Contains(c.Hash));
+                var paths = _searchDiff ? await repo.FindChangedTextAsync(other, term, _fileScope, token) : await repo.FindPathMatchesAsync(other, term, token);
+                token.ThrowIfCancellationRequested();
+                _readCount += page.Count;
+                _canLoadMore = page.Count == batch;
+                _matches.AddRange(page.Where(c => metadata.Contains(c.Hash) || paths.Contains(c.Hash)));
+                if (term.Length > 0) _count.Text = $"已检索 {_readCount:N0} 条提交";
+            }
+            ShowRows(selected);
+            if (!reset && previousCount < _history.Items.Count)
+                _history.ScrollIntoView(_history.Items[previousCount], ScrollIntoViewAlignment.Leading);
+            else if (keepExtent && _history.SelectedItem != null)
+                _history.ScrollIntoView(_history.SelectedItem);
+            _empty.Text = term.Length > 0 ? "没有匹配的提交" : "尚无提交";
+            _empty.Visibility = _matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _more.Visibility = _canLoadMore ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                _count.Text = "读取历史失败";
+                _empty.Text = ex.Message;
+                _empty.Visibility = Visibility.Visible;
+            }
+        }
+        finally { if (!token.IsCancellationRequested) _isReading = false; }
+    }
+
+    private static bool Matches(GitCommit commit, string term) => term.Length == 0 ||
+        new[] { commit.Subject, commit.Body, commit.Hash, commit.Author, commit.Email, commit.Refs }
+            .Any(value => value.Contains(term, StringComparison.OrdinalIgnoreCase));
+
+    private void ShowRows(string? selection)
+    {
+        var graph = new HistoryGraph();
+        var filtered = _search.Text.Trim().Length > 0 || _fileScope != null;
+        IReadOnlyList<GitCommit> commits = !filtered && !_firstParent && (_foldDefault || _foldOverrides.Count > 0)
+            ? CommitGraphFold.Visible(_matches, Folded) : _matches;
+        var rows = commits.Select(c => graph.Add(c, filtered, _firstParent, !filtered && !_firstParent && Folded(c))).ToList();
+        _count.Text = rows.Count < _matches.Count ? $"{rows.Count:N0} 条可见提交 · {_matches.Count - rows.Count:N0} 条已收起" :
+            _search.Text.Trim().Length == 0 ? $"{rows.Count:N0} 条提交" : $"{rows.Count:N0} 条匹配";
+        var width = rows.Count > 0 ? rows.Max(row => row.LaneWidth) : 20;
+        _graphColumn.Width = width;
+        foreach (var row in rows)
+        {
+            row.GraphWidth = width;
+            row.AuthorVisibility = _showAuthor == false ? Visibility.Collapsed : Visibility.Visible;
+            row.DateVisibility = _showDate == false ? Visibility.Collapsed : Visibility.Visible;
+        }
+        _history.ItemsSource = rows;
+        _history.SelectedItem = rows.Find(row => row.Commit.Hash == selection) ?? rows.FirstOrDefault();
+    }
+
+    private static CancellationToken Renew(ref CancellationTokenSource? source, CancellationToken parent)
+    {
+        source?.Cancel();
+        source?.Dispose();
+        source = CancellationTokenSource.CreateLinkedTokenSource(parent);
+        return source.Token;
+    }
+
+    private MenuFlyout? CommitMenu()
+    {
+        if (Selected is not { } c || _repository is not { } repo) return null;
+        var menu = new MenuFlyout();
+        MenuItem(menu, "复制提交哈希", () => { Copy(c.Hash); return Task.CompletedTask; });
+        MenuItem(menu, "复制提交说明", () => { Copy(c.Subject + (c.Body.Length == 0 ? "" : "\n\n" + c.Body)); return Task.CompletedTask; });
+        MenuItem(menu, "查看提交详情", CommitInfoAsync);
+        if (!_standaloneLayout) MenuItem(menu, "在独立窗口查看此提交", OpenCommitWindowAsync);
+        if (c.Parents.Count > 1 && !_firstParent && _fileScope == null && _search.Text.Trim().Length == 0)
+            MenuItem(menu, Folded(c) ? "展开此合并  →" : "收起此合并  ←", () => SetFolded(!Folded(c)));
+        MenuItem(menu, "与 HEAD 比较…", () => new CompareDialog(XamlRoot, repo, c.Hash, "HEAD").ShowAsync());
+        MenuItem(menu, "运行自定义操作…", () => RunCustomAsync(repo, c.Hash));
+        if (!IsStash(c) && c.Parents.Count < 2)
+            MenuItem(menu, "提交另存为补丁…", async () => await ChangesPatchDialog.SaveAsync(XamlRoot, await repo.ExportCommitPatchAsync(c.Hash), c.ShortHash + ".patch"));
+        if (BrowseTreeRequested != null)
+            MenuItem(menu, "浏览此提交的文件树", () => { BrowseTreeRequested.Invoke(c.Hash); return Task.CompletedTask; });
+        menu.Items.Add(new MenuFlyoutSeparator());
+        MenuItem(menu, "在此新建分支…", () => MutateAsync(repo, c, "新建分支", name => repo.CreateBranchAsync(name, c.Hash), "分支名称"));
+        MenuItem(menu, "创建标签…", () => MutateAsync(repo, c, "创建标签", name => repo.CreateTagAsync(name, c.Hash), "标签名称"));
+        if (repo.IsBare) return menu;
+        MenuItem(menu, "检出此提交…", () => MutateAsync(repo, c, "检出此提交", _ => repo.CheckoutAsync(c.Hash)));
+        MenuItem(menu, "重置到此提交…", () => ResetDialogAsync(repo, c));
+        if (IsStash(c)) MenuItem(menu, "应用此贮藏…", () => MutateAsync(repo, c, "应用此贮藏", _ => repo.ApplyStashAsync(c.Hash)));
+        // A mainline choice is required when picking or reverting merge commits.
+        if (c.Parents.Count < 2)
+        {
+            MenuItem(menu, "拣选到当前分支…", () => MutateAsync(repo, c, "拣选到当前分支", _ => repo.CherryPickAsync(c.Hash), previewRevert: false));
+            MenuItem(menu, "还原此提交…", () => MutateAsync(repo, c, "还原此提交", _ => repo.RevertAsync(c.Hash), previewRevert: true));
+        }
+        return menu;
+    }
+
+    private void MenuItem(MenuFlyout menu, string text, Func<Task> handler)
+    {
+        var item = new MenuFlyoutItem { Text = text };
+        item.Click += async (_, _) => await GuardAsync(handler);
+        menu.Items.Add(item);
+    }
+
+    private async Task MutateAsync(GitRepository repo, GitCommit c, string title, Func<string, Task> action, string? prompt = null, bool? previewRevert = null)
+    {
+        var content = new StackPanel { Spacing = 10 };
+        var subject = Text($"{c.ShortHash}  {c.Subject}");
+        subject.TextWrapping = TextWrapping.Wrap;
+        content.Children.Add(subject);
+        if (previewRevert is bool revert)
+        {
+            string notice;
+            try
+            {
+                notice = await repo.HasCommitConflictsAsync(c.Hash, revert) ? "与当前 HEAD 的合并预检发现冲突。" : "与当前 HEAD 的合并预检通过。";
+            }
+            catch (GitException) { notice = "当前 Git 未能完成预检。执行后将显示实际结果。"; }
+            if (_repository != repo) return;
+            var preview = Text(notice, 13); preview.TextWrapping = TextWrapping.Wrap;
+            content.Children.Add(preview);
+        }
+        var input = new TextBox { Header = prompt };
+        if (prompt != null) content.Children.Add(input);
+        var dialog = new ContentDialog { Title = title, Content = content, PrimaryButtonText = title, CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, IsPrimaryButtonEnabled = prompt == null };
+        input.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _repository != repo) return;
+        try { await action(input.Text.Trim()); }
+        catch (Exception ex)
+        {
+            await new ContentDialog { Title = title, Content = ex.Message, CloseButtonText = "关闭", XamlRoot = XamlRoot }.ShowAsync();
+        }
+        // A failed pick or revert can leave a real conflict that the workspace must surface.
+        if (_repository == repo) RepositoryChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static void Copy(string value)
+    {
+        var data = new DataPackage();
+        data.SetText(value);
+        Clipboard.SetContent(data);
+    }
+
+    private async Task RunCustomAsync(GitRepository repo, string hash, string? path = null)
+    {
+        try { await CustomActionsDialog.RunAsync(XamlRoot, repo, path, hash); }
+        finally { if (_repository == repo) RepositoryChanged?.Invoke(this, EventArgs.Empty); }
+    }
+}

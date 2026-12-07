@@ -1,0 +1,597 @@
+using FluentGit.Core;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+using Windows.UI.Core;
+
+namespace FluentGit.Views;
+
+public sealed partial class ChangesView : UserControl
+{
+    private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private bool _draftDirty;
+    private AppWindow? _draftWindow;
+    private GitRepository? _repository;
+    private RepositorySnapshot? _snapshot;
+    private ChangesFileRow? _selectedFile;
+    private ChangesDiff? _diff;
+    private CancellationTokenSource? _refreshRequest;
+    private CancellationTokenSource? _diffRequest;
+    private string? _largePatch;
+    private string _beforeAmend = "";
+    private string? _amendSeed;
+    private bool _applyingState;
+    private bool _writing;
+    private bool _ready;
+    private bool _canDiscard;
+    private bool _canOpenFile;
+    public event EventHandler? RepositoryChanged;
+    public bool IsWorking => _writing;
+
+    public ChangesView()
+    {
+        InitializeComponent();
+        _ready = true;
+        Preview.SelectionMode = ListViewSelectionMode.Extended;
+        UnstagedList.SelectionMode = StagedList.SelectionMode = ListViewSelectionMode.Extended;
+        _draftTimer.Tick += (_, _) => SaveDraft();
+        Loaded += (_, _) =>
+        {
+            _draftWindow = AppWindow.GetFromWindowId(XamlRoot.ContentIslandEnvironment.AppWindowId);
+            _draftWindow.Closing += FlushClosingDraft;
+        };
+        Unloaded += (_, _) =>
+        {
+            SaveDraft();
+            if (_draftWindow != null) _draftWindow.Closing -= FlushClosingDraft;
+            _draftWindow = null;
+        };
+        MessageBox.TextChanging += (_, _) => DraftChanged();
+        PreviewKeyDown += ChangesKeyDown;
+        double? fileFraction = null;
+        void ResizeFiles(double width)
+        {
+            double max = Math.Max(110, Workspace.ActualWidth - 190);
+            FilesColumn.Width = new GridLength(Math.Clamp(width, Math.Min(170, max), max));
+        }
+        Workspace.Children.Add(new PaneDivider(Workspace, true, "调整文件列表与差异宽度", () => FilesColumn.ActualWidth, width =>
+        {
+            if (Workspace.ActualWidth <= 0) return;
+            double fraction = width / Workspace.ActualWidth;
+            foreach (var snap in new[] { 1d / 3, .5, 2d / 3 })
+                if (Math.Abs(fraction - snap) * Workspace.ActualWidth < 5) { fraction = snap; break; }
+            ResizeFiles(fraction * Workspace.ActualWidth);
+            fileFraction = FilesColumn.Width.Value / Workspace.ActualWidth;
+        }));
+        Workspace.SizeChanged += (_, e) => ResizeFiles(fileFraction is double ratio ? e.NewSize.Width * ratio : Math.Clamp(e.NewSize.Width * .34, 228, 315));
+        UpdateActions();
+    }
+
+    public async Task SetRepositoryAsync(GitRepository repository)
+    {
+        if (_repository?.Root != repository.Root)
+        {
+            SaveDraft();
+            _refreshRequest?.Cancel();
+            _diffRequest?.Cancel();
+            _snapshot = null;
+            _selectedFile = null;
+            _applyingState = true;
+            ChangesDraft? draft = null;
+            try { draft = ChangesDraft.Read(repository.Root); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowError(ex); }
+            MessageBox.Text = draft?.Text ?? "";
+            AmendBox.IsChecked = draft?.Amend == true;
+            _beforeAmend = draft?.BeforeAmend ?? "";
+            _amendSeed = null;
+            StagedList.ItemsSource = null;
+            UnstagedList.ItemsSource = null;
+            ErrorNotice.IsOpen = false;
+            _applyingState = false;
+            ClearPreview();
+            Summary.Text = "";
+            OperationPanel.Visibility = Visibility.Collapsed;
+            UpdateNotices();
+        }
+        _repository = repository;
+        await ReloadAsync();
+    }
+
+    public Task RefreshAsync() => _writing ? Task.CompletedTask : ReloadAsync();
+
+    private void DraftChanged()
+    {
+        if (!_ready || _applyingState || _repository is null) return;
+        _draftDirty = true;
+        _draftTimer.Stop();
+        _draftTimer.Start();
+    }
+
+    private void FlushClosingDraft(AppWindow sender, AppWindowClosingEventArgs e) => SaveDraft();
+
+    private void SaveDraft()
+    {
+        _draftTimer.Stop();
+        if (!_draftDirty || _repository is null) return;
+        try
+        {
+            new ChangesDraft(MessageBox.Text, AmendBox.IsChecked == true, _beforeAmend).Save(_repository.Root);
+            _draftDirty = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowError(ex); }
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_repository is not { } repo)
+            return;
+        _refreshRequest?.Cancel();
+        using var request = new CancellationTokenSource();
+        _refreshRequest = request;
+        try
+        {
+            var snapshot = await repo.SnapshotAsync(request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _snapshot = snapshot;
+            var oldSelection = _selectedFile;
+            var selectedPaths = SelectedFiles().Select(f => f.File.Path).ToHashSet(StringComparer.Ordinal);
+            var unstaged = snapshot.Changes.Where(x => x.Unstaged).Select(x => new ChangesFileRow(x, false)).ToList();
+            var staged = snapshot.Changes.Where(x => x.Staged).Select(x => new ChangesFileRow(x, true)).ToList();
+            _applyingState = true;
+            UnstagedList.ItemsSource = unstaged;
+            StagedList.ItemsSource = staged;
+            var preferredList = oldSelection?.Staged == true ? staged : unstaged;
+            var otherList = oldSelection?.Staged == true ? unstaged : staged;
+            var next = preferredList.Concat(otherList).FirstOrDefault(r => r.File.Path == oldSelection?.File.Path)
+                ?? preferredList.FirstOrDefault() ?? otherList.FirstOrDefault();
+            if (next is not null)
+            {
+                var list = next.Staged ? StagedList : UnstagedList;
+                list.SelectedItem = next;
+                foreach (var row in (next.Staged ? staged : unstaged).Where(r => r != next && selectedPaths.Contains(r.File.Path)))
+                    list.SelectedItems.Add(row);
+            }
+            if (!snapshot.HasHead || (snapshot.Operation is not null && !snapshot.RebaseEdit))
+                AmendBox.IsChecked = false;
+            _applyingState = false;
+
+            UnstagedCount.Text = unstaged.Count.ToString();
+            StagedCount.Text = staged.Count.ToString();
+            NoStaged.Visibility = Visible(staged.Count == 0);
+            NoUnstaged.Visibility = Visible(unstaged.Count == 0);
+            Summary.Text = snapshot.Changes.Count == 0 ? "工作区干净" : $"{snapshot.Changes.Count} 个文件";
+            StageAll.IsEnabled = unstaged.Any(x => !x.File.Conflict);
+            UnstageAll.IsEnabled = staged.Count > 0;
+            OperationPanel.Visibility = Visible(snapshot.Operation is not null);
+            var operation = OperationName(snapshot.Operation);
+            var conflicts = snapshot.Changes.Count(x => x.Conflict);
+            OperationLabel.Text = snapshot.RebaseEdit ? "变基已暂停，可修订当前提交后继续" :
+                conflicts == 0 ? $"{operation}进行中" : $"{operation}进行中 · {conflicts} 个冲突";
+            UpdateNotices();
+            await SelectAsync(next);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) { if (!request.IsCancellationRequested) ShowError(ex); }
+        finally
+        {
+            if (_refreshRequest == request) _refreshRequest = null;
+            _applyingState = false;
+            UpdateActions();
+        }
+    }
+
+    private async void FileSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || _applyingState) return;
+        var list = (ListView)sender;
+        var file = e.AddedItems.OfType<ChangesFileRow>().LastOrDefault() ?? list.SelectedItems.OfType<ChangesFileRow>().LastOrDefault();
+        _applyingState = true;
+        if (file is not null) (file.Staged ? UnstagedList : StagedList).SelectedItems.Clear();
+        _applyingState = false;
+        await SelectAsync(file);
+    }
+
+    private ChangesFileRow[] SelectedFiles() =>
+        (_selectedFile?.Staged == true ? StagedList : UnstagedList).SelectedItems.OfType<ChangesFileRow>().ToArray();
+
+    private async Task SelectAsync(ChangesFileRow? file)
+    {
+        _diffRequest?.Cancel();
+        _selectedFile = file;
+        _canDiscard = file is { Staged: false, File.Conflict: false } && _repository is { } current &&
+            !Directory.Exists(Path.Combine(current.Root, file.File.Path));
+        _canOpenFile = file is not null && _repository is { } workspace && File.Exists(Path.Combine(workspace.Root, file.File.Path));
+        ClearPreview();
+        if (file is null || _repository is not { } repo)
+            return;
+
+        using var request = new CancellationTokenSource();
+        _diffRequest = request;
+        FileTitle.Text = file.Name;
+        FileSubtitle.Text = (file.Staged ? "已暂存 · " : "未暂存 · ") + file.File.Path;
+        FileSubtitle.Visibility = Visibility.Visible;
+        ToolTipService.SetToolTip(FileTitle, file.Description);
+        EmptyText.Text = "正在读取差异…";
+        try
+        {
+            if (IsImage(file))
+            {
+                await ShowImageComparisonAsync(repo, file, request.Token);
+                return;
+            }
+            var patch = await repo.WorkingDiffAsync(file.File.Path, file.Staged, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            if (patch.Length > 600_000)
+            {
+                _largePatch = patch;
+                EmptyText.Text = $"此差异包含 {patch.Count(c => c == '\n'):N0} 行";
+                LoadLarge.Visibility = Visibility.Visible;
+                return;
+            }
+            DisplayPatch(patch);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!request.IsCancellationRequested)
+            {
+                EmptyText.Text = "无法读取文件差异";
+                ShowError(ex);
+            }
+        }
+        finally
+        {
+            if (_diffRequest == request) _diffRequest = null;
+            UpdateActions();
+        }
+    }
+
+    private void ClearPreview()
+    {
+        _diff = null;
+        _largePatch = null;
+        ImagePreview.Content = null;
+        ImagePreview.Visibility = Visibility.Collapsed;
+        Preview.ItemsSource = null;
+        UpdateMatches();
+        LoadLarge.Visibility = Visibility.Collapsed;
+        EmptyText.Text = _snapshot?.Changes.Count == 0 ? "所有更改均已提交" : "选择文件以查看差异";
+        EmptyIcon.Glyph = _snapshot?.Changes.Count == 0 ? "\uE73E" : "\uE8A5";
+        PreviewEmpty.Visibility = Visibility.Visible;
+        FileTitle.Text = "文件差异";
+        ToolTipService.SetToolTip(FileTitle, null);
+        FileSubtitle.Visibility = Visibility.Collapsed;
+        UpdateActions();
+    }
+
+    private void DisplayPatch(string patch)
+    {
+        _largePatch = null;
+        LoadLarge.Visibility = Visibility.Collapsed;
+        _diff = ChangesDiff.Parse(patch);
+        if (_diff.Lines.Count == 0)
+        {
+            EmptyText.Text = "没有可显示的文本差异";
+            PreviewEmpty.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            PreviewEmpty.Visibility = Visibility.Collapsed;
+            RenderRows();
+        }
+    }
+
+    private void RenderRows()
+    {
+        var split = LayoutMode.SelectedIndex == 1;
+        Preview.ItemTemplate = (DataTemplate)Resources[split ? "SplitRow" : "UnifiedRow"];
+        Preview.ItemsSource = _diff is null ? null : ChangesPreviewRow.Build(_diff, split);
+        UpdateActions();
+        UpdateMatches();
+    }
+
+    private void LayoutModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_ready) RenderRows();
+    }
+
+    private void LoadLargeClicked(object sender, RoutedEventArgs e)
+    {
+        if (_largePatch is { } patch) DisplayPatch(patch);
+    }
+
+    private static Visibility Visible(bool condition) => condition ? Visibility.Visible : Visibility.Collapsed;
+
+    private (int Hunk, HashSet<int> Offsets) SelectedLines()
+    {
+        var hunk = -1;
+        var offsets = new HashSet<int>();
+        foreach (var row in Preview.SelectedItems.OfType<ChangesPreviewRow>())
+        {
+            if (hunk != -1 && row.Hunk != hunk) return (-1, []);
+            hunk = row.Hunk;
+            offsets.UnionWith(row.ChangedOffsets());
+        }
+        return (hunk, offsets);
+    }
+
+    private void UpdateActions()
+    {
+        if (!_ready) return;
+        IsEnabled = !_writing;
+        var operation = _snapshot?.Operation;
+        AmendBox.IsEnabled = _snapshot?.HasHead == true && (operation is null || _snapshot.RebaseEdit);
+        RecentMessages.IsEnabled = _snapshot?.HasHead == true;
+        var canCommit = AmendBox.IsChecked == true || _snapshot?.Changes.Any(x => x.Staged) == true;
+        CommitButton.Content = AmendBox.IsChecked == true ? "修订提交" : "提交";
+        CommitButton.IsEnabled = canCommit && !string.IsNullOrWhiteSpace(MessageBox.Text) &&
+            _snapshot?.Changes.Any(x => x.Conflict) != true &&
+            (operation is null or "merge" || (_snapshot?.RebaseEdit == true && AmendBox.IsChecked == true));
+        ActionStrip.Visibility = Visible(_selectedFile is not null);
+        var conflict = _selectedFile?.File.Conflict == true;
+        var image = _selectedFile != null && IsImage(_selectedFile);
+        LayoutMode.Visibility = Visible(!image);
+        var verb = _selectedFile?.Staged == true ? "撤回" : "暂存";
+        UseOurs.Visibility = UseTheirs.Visibility = Visible(conflict);
+        EditConflict.Visibility = Visible(conflict && !image);
+        DiscardFile.Visibility = Visible(_canDiscard && _selectedFile is not null);
+        ToggleHunk.Visibility = ToggleLine.Visibility = Visible(!conflict && !image);
+        var selected = SelectedFiles();
+        SaveSelection.IsEnabled = CopySelection.IsEnabled = selected.Length > 0 && selected.All(s => !s.File.Conflict);
+        DiffTools.Visibility = Visible(_selectedFile is not null);
+        OpenWorkingEditor.IsEnabled = _canOpenFile;
+        ExternalDiff.Visibility = Visible(!conflict);
+        ExternalMerge.Visibility = Visible(conflict);
+        ToggleFile.Content = selected.Length > 1 ? $"{verb}所选 {selected.Length} 项" : conflict ? "标记为已解决" : verb + "文件";
+        ToggleFile.IsEnabled = selected.Length > 0 && (selected.Length == 1 || selected.All(f => !f.File.Conflict));
+        DiscardFile.Visibility = Visible(_canDiscard && selected.Length == 1);
+        ToggleHunk.Content = verb + "区块";
+        ToggleLine.Content = verb + "所选行";
+        var (hunk, offsets) = SelectedLines();
+        ToggleHunk.IsEnabled = _diff?.CanPatch(hunk) == true;
+        CopyHunk.IsEnabled = ToggleHunk.IsEnabled;
+        TrackWorkingHunk.IsEnabled = !conflict && !image && _diff?.Lines.Any(l => l.Hunk >= 0) == true;
+        TrackWorkingLines.IsEnabled = TrackWorkingHunk.IsEnabled && Preview.SelectedItems.Count > 0;
+        ToggleLine.IsEnabled = _diff?.CanPatchLines(hunk) == true && offsets.Count > 0;
+    }
+
+    private void PreviewSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateActions();
+    private void MessageChanged(object sender, TextChangedEventArgs e) => UpdateActions();
+
+    private async void AmendChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || _applyingState || _repository is not { } repo) return;
+        if (AmendBox.IsChecked == true)
+        {
+            _beforeAmend = MessageBox.Text;
+            _amendSeed = null;
+            if (MessageBox.Text.Length == 0)
+            {
+                try
+                {
+                    var message = await repo.HeadMessageAsync();
+                    if (_repository == repo && AmendBox.IsChecked == true && MessageBox.Text.Length == 0)
+                        MessageBox.Text = _amendSeed = message.TrimEnd('\r', '\n');
+                }
+                catch (Exception ex) { if (_repository == repo) ShowError(ex); }
+            }
+        }
+        else if (MessageBox.Text == _amendSeed)
+            MessageBox.Text = _beforeAmend;
+        DraftChanged();
+        UpdateActions();
+    }
+
+    private async void StageAllClicked(object sender, RoutedEventArgs e)
+    {
+        var paths = _snapshot?.Changes.Where(x => x.Unstaged && !x.Conflict).Select(x => x.Path).ToArray();
+        if (paths?.Length > 0) await WriteAsync(repo => repo.StageAsync(paths));
+    }
+
+    private async void UnstageAllClicked(object sender, RoutedEventArgs e)
+    {
+        var paths = _snapshot?.Changes.Where(x => x.Staged).Select(x => x.Path).ToArray();
+        if (paths?.Length > 0) await WriteAsync(repo => repo.UnstageAsync(paths));
+    }
+
+    private async void ToggleFileClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedFile is not { } row || _repository is not { } repo) return;
+        var selected = SelectedFiles();
+        if (selected.Length == 0 || (selected.Length > 1 && selected.Any(f => f.File.Conflict))) return;
+        if (row.File.Conflict && !await ConfirmAsync("标记冲突为已解决？",
+            $"将把 {row.File.Path} 当前的工作副本加入暂存区。", "标记为已解决")) return;
+        if (_repository != repo || _selectedFile != row) return;
+        var paths = selected.Select(f => f.File.Path).ToArray();
+        await WriteAsync(r => row.Staged ? r.UnstageAsync(paths) : r.StageAsync(paths));
+    }
+
+    private async void ToggleHunkClicked(object sender, RoutedEventArgs e) => await ApplySelectionAsync(false);
+    private async void ToggleLineClicked(object sender, RoutedEventArgs e) => await ApplySelectionAsync(true);
+
+    private async Task ApplySelectionAsync(bool linesOnly)
+    {
+        if (_selectedFile is not { } row || _diff is null) return;
+        var (hunk, offsets) = SelectedLines();
+        if (!_diff.CanPatch(hunk) || (linesOnly && (!_diff.CanPatchLines(hunk) || offsets.Count == 0))) return;
+        var patch = _diff.BuildPatch(hunk, linesOnly ? offsets : null, row.Staged);
+        await WriteAsync(repo => repo.StagePatchAsync(patch, row.Staged));
+    }
+
+    private void UnstagedRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        while (source is not null && source != UnstagedList && source is not ListViewItem)
+            source = VisualTreeHelper.GetParent(source);
+        if (source is not ListViewItem { Content: ChangesFileRow row }) return;
+        if (!UnstagedList.SelectedItems.Contains(row)) UnstagedList.SelectedItem = row;
+        if (!_canDiscard || UnstagedList.SelectedItems.Count != 1) return;
+        var menu = new MenuFlyout();
+        var discard = new MenuFlyoutItem { Text = "丢弃此文件的更改…" };
+        discard.Click += async (_, _) => await DiscardAsync(row);
+        menu.Items.Add(discard);
+        menu.ShowAt(UnstagedList, new FlyoutShowOptions { Position = e.GetPosition(UnstagedList) });
+        e.Handled = true;
+    }
+    private async void DiscardFileClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedFile is { } row) await DiscardAsync(row);
+    }
+    private async Task DiscardAsync(ChangesFileRow row)
+    {
+        if (_repository is not { } repo || row.Staged || row.File.Conflict || !_canDiscard) return;
+        var untracked = row.File.IndexStatus == '?';
+        var detail = untracked ? "此文件未被 Git 跟踪，将从磁盘永久删除。" :
+            "将把此文件的工作副本恢复为暂存区中的版本。未暂存的更改将丢失。";
+        if (await ConfirmAsync(untracked ? "删除未跟踪文件？" : "丢弃未暂存的更改？",
+            $"{row.File.Path}\n\n{detail}", untracked ? "永久删除" : "丢弃更改") && _repository == repo)
+            await WriteAsync(r => r.DiscardAsync(row.File));
+    }
+
+    private async void RecentMessagesClicked(object sender, RoutedEventArgs e)
+    {
+        if (_repository is not { } repo || _snapshot?.HasHead != true) return;
+        try
+        {
+            var commits = await repo.HistoryAsync("HEAD", take: 12);
+            if (_repository != repo || RecentMessages.XamlRoot is null) return;
+            var menu = new MenuFlyout();
+            foreach (var commit in commits)
+            {
+                var message = commit.Body.Length == 0 ? commit.Subject : $"{commit.Subject}\n\n{commit.Body}";
+                var item = new MenuFlyoutItem { Text = $"{commit.ShortHash}   {commit.Subject}" };
+                ToolTipService.SetToolTip(item, message);
+                item.Click += (_, _) =>
+                {
+                    MessageBox.Text = message;
+                    MessageBox.Focus(FocusState.Programmatic);
+                };
+                menu.Items.Add(item);
+            }
+            if (menu.Items.Count > 0) menu.ShowAt(RecentMessages);
+        }
+        catch (Exception ex) { if (_repository == repo) ShowError(ex); }
+    }
+
+    private async void UseOursClicked(object sender, RoutedEventArgs e) => await ResolveAsync(true);
+    private async void UseTheirsClicked(object sender, RoutedEventArgs e) => await ResolveAsync(false);
+    private async Task ResolveAsync(bool ours)
+    {
+        if (_selectedFile is not { File.Conflict: true } row || _repository is not { } repo) return;
+        var side = ours ? "ours" : "theirs";
+        if (await ConfirmAsync($"采用 Git 的 {side} 版本？", $"将替换 {row.File.Path} 的工作副本，并将结果加入暂存区。", $"采用 {side}") &&
+            _repository == repo && _selectedFile == row)
+            await WriteAsync(r => r.ResolveAsync(row.File.Path, ours));
+    }
+
+    private async void EditConflictClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedFile is not { File.Conflict: true } row || _repository is not { } repo || XamlRoot is null) return;
+        EditConflict.IsEnabled = false;
+        try
+        {
+            var original = await repo.ReadConflictTextAsync(row.File.Path);
+            if (_repository != repo || _selectedFile != row) return;
+            var file = new ChangesConflict(original);
+            var dialog = new ChangesConflictDialog(XamlRoot, row.File.Path, file);
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && _repository == repo)
+                await WriteAsync(r => r.ResolveTextAsync(row.File.Path, original, file.ResolvedBytes()));
+        }
+        catch (Exception ex) { if (_repository == repo) ShowError(ex); }
+        finally { EditConflict.IsEnabled = true; }
+    }
+
+    private async void CommitClicked(object sender, RoutedEventArgs e) => await CommitAsync();
+    private async void MessageKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter && InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down))
+        {
+            e.Handled = true;
+            await CommitAsync();
+        }
+    }
+
+    private async Task CommitAsync()
+    {
+        if (!CommitButton.IsEnabled || _writing) return;
+        var amend = AmendBox.IsChecked == true;
+        var message = MessageBox.Text;
+        await WriteAsync(repo => repo.CommitAsync(message, amend), () =>
+        {
+            _applyingState = true;
+            AmendBox.IsChecked = false;
+            _beforeAmend = "";
+            MessageBox.Text = "";
+            _applyingState = false;
+            _draftDirty = true;
+            SaveDraft();
+        });
+    }
+
+    private static string OperationName(string? operation) => operation switch
+    {
+        "merge" => "合并", "rebase" => "变基", "cherry-pick" => "拣选", "revert" => "还原提交", _ => "Git 操作"
+    };
+    private async void ContinueOperation(object sender, RoutedEventArgs e) => await WriteAsync(repo => repo.ContinueAsync());
+    private async void AbortOperation(object sender, RoutedEventArgs e)
+    {
+        if (_repository is not { } repo || _snapshot?.Operation is not { } op) return;
+        var name = OperationName(op);
+        if (await ConfirmAsync($"中止{name}？", "Git 将尝试恢复操作开始前的状态。当前的冲突解决结果可能会丢失。", $"中止{name}") && _repository == repo)
+            await WriteAsync(r => r.AbortAsync());
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string content, string accept)
+    {
+        if (XamlRoot is null) return false;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot, Title = title, Content = content,
+            PrimaryButtonText = accept, CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private async Task WriteAsync(Func<GitRepository, Task> action, Action? onSuccess = null)
+    {
+        if (_repository is not { } repo || _writing) return;
+        _writing = true;
+        ErrorNotice.IsOpen = false;
+        UpdateActions();
+        var completed = false;
+        try
+        {
+            await action(repo);
+            if (_repository == repo)
+            {
+                onSuccess?.Invoke();
+                await ReloadAsync();
+                completed = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_repository == repo)
+            {
+                await ReloadAsync();
+                ShowError(ex);
+            }
+        }
+        finally { _writing = false; UpdateActions(); }
+        if (completed && _repository == repo) RepositoryChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ShowError(Exception ex)
+    {
+        ErrorNotice.Message = ex.Message;
+        ErrorNotice.IsOpen = true;
+        UpdateNotices();
+    }
+    private void NoticeClosed(InfoBar sender, InfoBarClosedEventArgs args) => UpdateNotices();
+    private void UpdateNotices() => Notices.Visibility = Visible(ErrorNotice.IsOpen || OperationPanel.Visibility == Visibility.Visible);
+}

@@ -1,0 +1,37 @@
+using System.Text.Json;
+
+namespace FluentGit;
+
+internal sealed class ClientSettings
+{
+    public string Theme { get; set; } = "系统";
+    public bool VerticalTabs { get; set; }
+    public int Zoom { get; set; } = 100;
+    public bool PollNotifications { get; set; }
+    public bool TraceGit { get; set; }
+    public string ReleaseRepository { get; set; } = "";
+    public Dictionary<string, List<string>> Workspaces { get; set; } = [];
+    public Dictionary<string, string[]> Collapsed { get; set; } = [];
+    public Dictionary<string, string[]> PinnedRefs { get; set; } = [];
+
+    internal static string Folder => Environment.GetEnvironmentVariable("FLUENTGIT_PROFILE") is { Length: > 0 } dir && Path.IsPathFullyQualified(dir)
+        ? dir : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FluentGit");
+    private static string FileName => Path.Combine(Folder, "preferences.json");
+    internal static ClientSettings Load()
+    {
+        try
+        {
+            var s = JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(FileName)) ?? new();
+            s.Zoom = Math.Clamp(s.Zoom, 70, 160); s.Workspaces ??= []; s.Collapsed ??= []; s.PinnedRefs ??= [];
+            return s;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
+    }
+    internal void Save()
+    {
+        Directory.CreateDirectory(Folder);
+        var temp = Path.Combine(Folder, Path.GetRandomFileName());
+        File.WriteAllText(temp, JsonSerializer.Serialize(this));
+        try { File.Move(temp, FileName, true); } finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}

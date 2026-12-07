@@ -1,0 +1,279 @@
+using FluentGit.Core;
+using FluentGit.Views;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using static FluentGit.Chrome;
+
+namespace FluentGit;
+
+internal sealed partial class RepositoryPage : Grid
+{
+    private readonly MainWindow window;
+    private readonly StackPanel links = new() { Spacing = 3, Padding = new(10, 9, 10, 15) };
+    private readonly ContentControl panel = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    private readonly HistoryView history = new();
+    private readonly ChangesView changes = new();
+    private readonly RepositoryBrowser browser;
+    private readonly HashSet<string> folded = [];
+    private readonly HashSet<string> pinned = [];
+    private readonly TextBox refFilter = new() { PlaceholderText = "筛选分支、标签、储藏", Margin = new(8, 8, 8, 2), MinWidth = 0 };
+    private IReadOnlyList<GitWorktree> worktrees = [];
+    private IReadOnlyList<SubmoduleLink> submodules = [];
+    private string? superproject;
+    private readonly TextBlock head = Label("", 13, Green, true);
+    private readonly ColumnDefinition navColumn = new() { Width = new(219) };
+    private readonly AppBarButton fetch = new(), pull = new(), push = new(), branch = new(), stash = new();
+    private string view = "history";
+    private string? revision;
+    private int refreshId;
+    private bool boundChanges, navVisible = true;
+    private double sidebarWidth = 219;
+    private RepositorySnapshot? snapshot;
+    internal GitRepository Repository { get; }
+    internal new string Name { get; }
+    private bool commandRunning;
+    internal bool IsWorking => commandRunning || changes.IsWorking;
+
+    internal RepositoryPage(MainWindow window, GitRepository repo)
+    {
+        this.window = window; Repository = repo;
+        Name = new DirectoryInfo(repo.Root).Name;
+        folded.UnionWith(window.Settings.Collapsed.GetValueOrDefault(repo.Root) ?? []);
+        pinned.UnionWith(window.Settings.PinnedRefs.GetValueOrDefault(repo.Root) ?? []);
+        browser = new(window, repo, (hash) => NavigateAsync("history", hash), PathHistoryAsync, MutateAsync);
+        RowDefinitions.Add(AutoRow()); RowDefinitions.Add(StarRow());
+        Background = Brush(Paper);
+        var top = new Grid { Background = Brush(Paper), BorderBrush = Brush(Line), BorderThickness = new(0, 1, 0, 1), Padding = new(10, 2, 8, 2) };
+        top.ColumnDefinitions.Add(AutoCol()); top.ColumnDefinitions.Add(StarCol());
+        var identifier = Row(8);
+        identifier.Children.Add(IconButton("展开或折叠导航", "\uE700", (_, _) => { navVisible = !navVisible; navColumn.Width = new(navVisible ? sidebarWidth : 0); }));
+        identifier.Children.Add(head);
+        Place(top, identifier);
+        var bar = new CommandBar { Background = Brush(Paper), DefaultLabelPosition = CommandBarDefaultLabelPosition.Right, IsDynamicOverflowEnabled = true };
+        void Command(AppBarButton button, string title, string glyph, Func<Task> action)
+        {
+            button.Label = title; button.Icon = Icon(glyph); button.Click += async (_, _) => await action(); bar.PrimaryCommands.Add(button);
+        }
+        Command(fetch, "获取", "\uE895", FetchSelectedAsync);
+        Command(pull, "拉取", "\uE896", () => SyncAsync(false));
+        Command(push, "推送", "\uE898", () => SyncAsync(true));
+        bar.PrimaryCommands.Add(new AppBarSeparator());
+        Command(branch, "新建分支", BranchGlyph, NewBranchAsync);
+        Command(stash, "储藏", "\uE7B8", StashAsync);
+        Command(new(), "刷新", "\uE72C", RefreshSafelyAsync);
+        ExtraCommands(bar);
+        Place(top, bar, column: 1); Place(this, top);
+        var workspace = new Grid(); workspace.ColumnDefinitions.Add(navColumn); workspace.ColumnDefinitions.Add(StarCol());
+        var side = new Grid(); side.RowDefinitions.Add(AutoRow()); side.RowDefinitions.Add(StarRow());
+        Chrome.Name(refFilter,"筛选引用"); refFilter.TextChanged += (_, _) => BuildSidebar();
+        Place(side, refFilter); Place(side, new ScrollViewer { Content = links, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },1);
+        var sidebar = new Border { Background = Brush(CanvasColor), BorderBrush = Brush(Line), BorderThickness = new(0, 0, 1, 0), Child=side };
+        Place(workspace, sidebar); Place(workspace, panel, column: 1); Place(this, workspace, 1);
+        Place(workspace, new PaneDivider(workspace, true, "调整仓库侧栏宽度", () => navColumn.ActualWidth, width =>
+        {
+            if (!navVisible) return;
+            sidebarWidth = Math.Clamp(width, 144, Math.Max(144, Math.Min(460, workspace.ActualWidth - 320)));
+            navColumn.Width = new(sidebarWidth);
+        }));
+        history.RepositoryChanged += async (_, _) => await RefreshSafelyAsync();
+        changes.RepositoryChanged += async (_, _) => await window.RunAsync("刷新引用", () => RefreshAsync(reloadView: view != "changes"));
+        history.BrowseTreeRequested += async hash => await NavigateAsync("files", hash);
+    }
+
+    internal async Task SearchAsync()
+    {
+        if (view == "changes") { changes.FocusDiffSearch(); return; }
+        if (view != "history") await NavigateAsync("history");
+        history.FocusSearch();
+    }
+
+    internal Task RefreshSafelyAsync() => IsWorking ? Task.CompletedTask : window.RunAsync("刷新仓库", () => RefreshAsync());
+    private async Task RefreshAsync(bool reloadView = true)
+    {
+        int id = ++refreshId;
+        var stateTask = Repository.SnapshotAsync();
+        var treesTask = Repository.WorktreesAsync();
+        var parentTask = Repository.SuperprojectAsync();
+        var modulesTask = Repository.SubmoduleLinksAsync();
+        await Task.WhenAll(stateTask, treesTask, parentTask, modulesTask);
+        var state = stateTask.Result;
+        if (id != refreshId) return;
+        snapshot = state; worktrees = treesTask.Result;
+        superproject = parentTask.Result; submodules = modulesTask.Result;
+        if (revision is not null && (revision.StartsWith("refs/heads/") && !state.Branches.Any(b => !b.Remote && "refs/heads/" + b.Name == revision)
+                || revision.StartsWith("refs/tags/") && !state.Tags.Any(t => "refs/tags/" + t == revision)
+                || revision.StartsWith("refs/remotes/") && !state.Branches.Any(b => b.Remote && "refs/remotes/" + b.Name == revision)
+                || revision.StartsWith("stash@{") && !state.Stashes.Any(s => s.Name == revision)))
+            revision = null;
+        head.Text = state.Detached ? "HEAD · " + state.Branch : state.Branch;
+        if (head.Text.Length > 30) head.Text = head.Text[..27] + "…";
+        ToolTipService.SetToolTip(head, state.Branch);
+        var activeBranch = state.Branches.FirstOrDefault(b => b.Current);
+        pull.Label = activeBranch?.Behind > 0 ? $"拉取 ↓{activeBranch.Behind}" : "拉取";
+        push.Label = activeBranch?.Ahead > 0 ? $"推送 ↑{activeBranch.Ahead}" : "推送";
+        if (activeBranch?.UpstreamGone == true) head.Text += " ⚠";
+        fetch.IsEnabled = state.Remotes.Count > 0;
+        push.IsEnabled = fetch.IsEnabled && !state.Detached && state.HasHead;
+        pull.IsEnabled = push.IsEnabled && !Repository.IsBare;
+        branch.IsEnabled = state.HasHead; stash.IsEnabled = state.HasHead && state.Changes.Count > 0;
+        BuildSidebar();
+        if (reloadView) await LoadViewAsync();
+    }
+    private Task NavigateAsync(string target, string? reference = null) => window.RunAsync("加载视图", async () =>
+    {
+        view = target; revision = reference; BuildSidebar(); await LoadViewAsync();
+    });
+    private async Task LoadViewAsync()
+    {
+        if (view == "changes")
+        {
+            panel.Content = changes;
+            if (boundChanges) await changes.RefreshAsync();
+            else { await changes.SetRepositoryAsync(Repository); boundChanges = true; }
+        }
+        else if (view == "history")
+        {
+            panel.Content = history; await history.LoadAsync(Repository, revision);
+        }
+        else
+        {
+            panel.Content = browser; await browser.LoadAsync(view, revision);
+        }
+    }
+
+    private void BuildSidebar()
+    {
+        if (snapshot is not { } state) return;
+        links.Children.Clear();
+        bool Matches(string value) => value.Contains(refFilter.Text.Trim(),StringComparison.OrdinalIgnoreCase);
+        void Add(string title, string glyph, Func<Task> action, bool selected = false, string? hint = null,
+            string? badge = null, MenuFlyout? menu = null)
+        {
+            var row = new Grid { ColumnSpacing = 9 };
+            row.ColumnDefinitions.Add(AutoCol()); row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol());
+            Place(row, Icon(glyph, 14, selected ? Green : Muted)); Place(row, Label(title, 13, selected ? Green : Ink, selected), column: 1);
+            if (!string.IsNullOrEmpty(badge)) Place(row, Label(badge, 11, Muted, true), column: 2);
+            var button = new Button { Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Background = Brush(selected ? Tint : CanvasColor), BorderThickness = new(0), CornerRadius = new(6), Padding = new(10, 6, 10, 6) };
+            Chrome.Name(button, title); ToolTipService.SetToolTip(button, hint ?? title); button.Click += async (_, _) => await action();
+            if (menu is not null)
+            {
+                button.ContextFlyout = menu;
+                var holder = new Grid();
+                holder.ColumnDefinitions.Add(StarCol()); holder.ColumnDefinitions.Add(AutoCol());
+                var more = IconButton(title + "操作", "\uE712", (_, _) => { });
+                more.Width = 25; more.Height = 26; more.Flyout = menu;
+                Place(holder, button); Place(holder, more, column: 1); links.Children.Add(holder);
+            }
+            else links.Children.Add(button);
+        }
+        bool Section(string name, int? count = null)
+        {
+            var button = new Button { BorderThickness = new(0), Background = Brush(CanvasColor), HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new(7, 5, 8, 4), Margin = new(0, 6, 0, 0) };
+            var row = Row(7); row.Children.Add(Icon(folded.Contains(name) ? "\uE76C" : "\uE70D", 9));
+            row.Children.Add(Label(name, 12, Muted, true)); if (count.HasValue) row.Children.Add(Label(count.ToString()!, 11, Muted));
+            button.Content = row; button.Click += (_, _) => { if (!folded.Remove(name)) folded.Add(name); SaveSidebar(); BuildSidebar(); };
+            Chrome.Name(button, name);
+            links.Children.Add(button); return refFilter.Text.Trim().Length > 0 || !folded.Contains(name);
+        }
+        MenuFlyout PathMenu(string path)
+        {
+            var menu = new MenuFlyout();
+            menu.Items.Add(Item("复制路径", () =>
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(path);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); return Task.CompletedTask;
+            }));
+            return menu;
+        }
+        if (superproject is { } parent) Add("打开父仓库", "\uE74A", () => window.OpenAsync(parent), hint: parent, menu: PathMenu(parent));
+        if (Section("工作树",worktrees.Count))
+        {
+            foreach (var tree in worktrees.Where(t => !t.Current && !t.Bare && !t.Prunable && Matches(t.Path)))
+                Add(tree.Branch ?? Path.GetFileName(tree.Path), BranchGlyph, () => window.OpenAsync(tree.Path), hint: tree.Path, menu: PathMenu(tree.Path));
+            Add("管理工作树…", "\uE8B7", WorktreesAsync);
+        }
+        if (pinned.Count > 0 && Section("已固定"))
+            foreach (var b in state.Branches.Where(b => pinned.Contains(FullRef(b)) && Matches(b.Name)))
+                Add(b.Name, "\uE718", () => NavigateAsync("history", FullRef(b)), menu: BranchMenu(b));
+        if (submodules.Count > 0 && Section("子模块", submodules.Count))
+            foreach (var module in submodules.Where(m => Matches(m.Name)))
+                Add(module.Name, "\uE8F1", () => module.Initialized ? window.OpenAsync(module.Path) : ShowToolAsync("子模块"),
+                    hint: module.Path, badge: module.Initialized ? null : "待初始化", menu: PathMenu(module.Path));
+        if (Section("工作区"))
+        {
+            Add("提交历史", "\uE81C", () => NavigateAsync("history"), view == "history" && revision is null);
+            if (!Repository.IsBare) Add("本地更改", "\uE70F", () => NavigateAsync("changes"), view == "changes", badge: state.Changes.Count.ToString());
+            Add("文件树", "\uE8B7", () => NavigateAsync("files"), view == "files");
+            Add("引用日志", "\uE823", () => NavigateAsync("reflog"), view == "reflog");
+            Add("仓库概览", "\uE9F9", () => NavigateAsync("summary"), view == "summary");
+            Add("子模块与扩展", "\uE912", () => NavigateAsync("tools"), view == "tools");
+            Add("拉取请求", BranchGlyph, () => NavigateAsync("requests"), view == "requests");
+        }
+        var local = state.Branches.Where(b => !b.Remote).ToList();
+        if (Section("本地分支", local.Count))
+        {
+            foreach (var b in local.Where(b => Matches(b.Name)))
+            {
+                string r = "refs/heads/" + b.Name;
+                Add(b.Name, BranchGlyph, () => NavigateAsync("history", r), view == "history" && revision == r,
+                    hint: b.UpstreamGone ? "上游引用已消失" : b.Upstream, badge: b.UpstreamGone ? "⚠" : b.Current ? "HEAD" : worktrees.Any(t => !t.Current && t.Branch == b.Name) ? "工作树" : null, menu: BranchMenu(b));
+            }
+        }
+        if (Section("远程", state.Remotes.Count))
+        {
+            foreach (var remote in state.Remotes)
+            {
+                var menu = new MenuFlyout();
+                menu.Items.Add(Item("获取 " + remote, () => MutateAsync("获取", () => window.NetworkAsync("获取", token => Repository.FetchAsync(remote, token)))));
+                menu.Items.Add(Item("修改远程地址…", () => EditRemoteAsync(remote)));
+                AddGraphVisibilityItem(menu, "refs/remotes/" + remote + "/");
+                menu.Items.Add(Item("移除远程", () => ConfirmWriteAsync("移除远程", remote, () => Repository.RemoveRemoteAsync(remote))));
+                Add(remote, "\uE774", () => { if (!folded.Remove("remote/" + remote)) folded.Add("remote/" + remote); BuildSidebar(); return Task.CompletedTask; }, menu: menu);
+                if (folded.Contains("remote/" + remote) && refFilter.Text.Length == 0) continue;
+                foreach (var b in state.Branches.Where(b => b.Remote && b.Name.StartsWith(remote + "/", StringComparison.Ordinal) && Matches(b.Name)))
+                {
+                    string r = "refs/remotes/" + b.Name;
+                    Add(b.Name[(remote.Length + 1)..], BranchGlyph, () => NavigateAsync("history", r), view == "history" && revision == r, b.Name, menu: BranchMenu(b));
+                }
+            }
+            Add("添加远程…", "\uE710", AddRemoteAsync);
+        }
+        if (Section("标签", state.Tags.Count))
+        {
+            foreach (var tag in state.Tags.Where(Matches))
+            {
+                var menu = new MenuFlyout(); var r = "refs/tags/" + tag;
+                AddGraphVisibilityItem(menu, r);
+                menu.Items.Add(Item("与 HEAD 比较…", () => CompareAsync(r)));
+                if (!Repository.IsBare) menu.Items.Add(Item("检出此版本", () => ConfirmWriteAsync("检出此版本", tag + "（分离 HEAD）", () => Repository.CheckoutAsync(r))));
+                menu.Items.Add(Item("删除标签", () => ConfirmWriteAsync("删除标签", tag, () => Repository.DeleteTagAsync(tag))));
+                Add(tag, "\uE8EC", () => NavigateAsync("history", r), view == "history" && revision == r, menu: menu);
+            }
+            if (state.HasHead) Add("新建标签…", "\uE710", NewTagAsync);
+        }
+        if (Section("储藏", state.Stashes.Count))
+            foreach (var stashEntry in state.Stashes.Where(s => Matches(s.Name) || Matches(s.Message)))
+            {
+                var menu = new MenuFlyout();
+                menu.Items.Add(Item("保存为补丁…", () => window.RunAsync("导出储藏补丁", async () =>
+                    await ChangesPatchDialog.SaveAsync(XamlRoot, await Repository.ExportStashPatchAsync(stashEntry.Name), "stash.patch"))));
+                if (!Repository.IsBare)
+                {
+                    menu.Items.Add(Item("应用", () => MutateAsync("应用储藏", () => Repository.ApplyStashAsync(stashEntry.Name))));
+                    menu.Items.Add(Item("应用并弹出", () => ConfirmWriteAsync("应用并弹出", stashEntry.Message, () => Repository.ApplyStashAsync(stashEntry.Name, true))));
+                }
+                menu.Items.Add(Item("删除储藏", () => ConfirmWriteAsync("删除储藏", stashEntry.Message, () => Repository.DropStashAsync(stashEntry.Name))));
+                Add(stashEntry.Message, "\uE7B8", () => NavigateAsync("history", stashEntry.Name), revision == stashEntry.Name, stashEntry.Name + " " + stashEntry.Message, menu: menu);
+            }
+    }
+    private static string FullRef(GitBranch b) => (b.Remote ? "refs/remotes/" : "refs/heads/") + b.Name;
+    private void SaveSidebar()
+    {
+        window.Settings.Collapsed[Repository.Root] = folded.ToArray();
+        window.Settings.PinnedRefs[Repository.Root] = pinned.ToArray();
+        window.Settings.Save();
+    }
+}

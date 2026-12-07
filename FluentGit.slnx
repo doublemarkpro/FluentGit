@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FluentGit.Core/FluentGit.Core.csproj" />
+    <Project Path="src/FluentGit/FluentGit.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FluentGit.Smoke/FluentGit.Smoke.csproj" />
+  </Folder>
+</Solution>

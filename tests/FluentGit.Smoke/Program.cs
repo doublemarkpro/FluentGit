@@ -1,0 +1,254 @@
+using System.Diagnostics;
+using FluentGit.Core;
+
+internal static class Program
+{
+    private static async Task Main(string[] args)
+    {
+        var scratch = Directory.CreateTempSubdirectory("FluentGit-smoke-");
+        try
+        {
+            IsolateGit(scratch.FullName);
+            await InspectionAcceptance.RunAsync(scratch.FullName, args.Contains("--public-github"));
+            await IndexAndHistoryAsync(Path.Combine(scratch.FullName, "中文 工作区"));
+            await DiscardFileAsync(Path.Combine(scratch.FullName, "discard"));
+            await MergeAndRemoteAsync(scratch.FullName);
+            await InteractiveRebaseAsync(Path.Combine(scratch.FullName, "interactive"));
+            await ChangesAcceptance.RunAsync(scratch.FullName);
+            await CustomActionsAcceptance.RunAsync(scratch.FullName);
+            await WorktreeAcceptance.RunAsync(scratch.FullName);
+            await HostedAcceptance.RunAsync(scratch.FullName);
+            await HistoryAcceptance.RunAsync(scratch.FullName);
+            Console.WriteLine("All FluentGit smoke checks passed.");
+        }
+        finally
+        {
+            // Git marks some object files read-only on Windows.
+            foreach (var file in scratch.EnumerateFiles("*", new EnumerationOptions
+                     { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+                if (file.IsReadOnly) file.IsReadOnly = false;
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    private static void IsolateGit(string scratch)
+    {
+        // Changes here apply only to this process and its Git children.
+        foreach (string key in Environment.GetEnvironmentVariables().Keys)
+            if (key.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)) Environment.SetEnvironmentVariable(key, null);
+        var empty = Directory.CreateDirectory(Path.Combine(scratch, "empty")).FullName;
+        var excludes = Path.Combine(scratch, "empty-patterns").Replace('\\', '/');
+        File.WriteAllText(excludes, "");
+        var config = Path.Combine(scratch, "test.gitconfig");
+        File.WriteAllText(config, $"""
+            [user]
+                name = FluentGit Smoke
+                email = test@example.invalid
+            [init]
+                defaultBranch = main
+            [core]
+                autocrlf = false
+                hooksPath = "{empty.Replace('\\', '/')}"
+                excludesFile = "{excludes}"
+                attributesFile = "{excludes}"
+            [protocol]
+                allow = never
+            [protocol "file"]
+                allow = always
+            [credential]
+                helper =
+            """);
+        Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", config);
+        Environment.SetEnvironmentVariable("GIT_CONFIG_NOSYSTEM", "1");
+        Environment.SetEnvironmentVariable("GIT_ATTR_NOSYSTEM", "1");
+        Environment.SetEnvironmentVariable("GIT_TEMPLATE_DIR", empty);
+    }
+
+    private static async Task DiscardFileAsync(string path)
+    {
+        var repo = await GitRepository.InitAsync(path);
+        const string name = "[甲] tracked.txt";
+        var file = Path.Combine(path, name);
+        await CommitFileAsync(repo, name, "committed");
+        File.WriteAllText(file, "staged\n");
+        await repo.StageAsync([name]);
+        File.WriteAllText(file, "unstaged\n");
+        var changed = (await repo.SnapshotAsync()).Changes.Single();
+        await repo.DiscardAsync(changed);
+        Check(File.ReadAllText(file) == "staged\n" && (await repo.SnapshotAsync()).Changes.Single().Staged, "discard restores from index");
+        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(changed));
+        File.Delete(file);
+        await repo.DiscardAsync((await repo.SnapshotAsync()).Changes.Single());
+        Check(File.ReadAllText(file) == "staged\n", "restore a missing tracked file");
+        File.Delete(file);
+        Directory.CreateDirectory(file);
+        var inner = Path.Combine(file, "keep.txt");
+        File.WriteAllText(inner, "keep");
+        var deletion = (await repo.SnapshotAsync()).Changes.Single(f => f.Path == name);
+        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(deletion));
+        Check(File.Exists(inner), "existing directory is never overwritten");
+        var temp = Path.Combine(path, "remove.txt");
+        File.WriteAllText(temp, "remove");
+        var untracked = (await repo.SnapshotAsync()).Changes.Single(f => f.Path == "remove.txt");
+        await repo.StageAsync(["remove.txt"]);
+        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(untracked));
+        await repo.UnstageAsync(["remove.txt"]);
+        await repo.DiscardAsync((await repo.SnapshotAsync()).Changes.Single(f => f.Path == "remove.txt"));
+        Check(!File.Exists(temp) && File.Exists(inner), "discard one selected untracked file");
+    }
+
+    private static async Task IndexAndHistoryAsync(string path)
+    {
+        var repo = await GitRepository.InitAsync(path);
+        var initial = await repo.SnapshotAsync();
+        Check(!initial.HasHead && initial.Branch == "main" && (await repo.HistoryAsync()).Count == 0, "empty repository");
+
+        const string file = "[甲] 文件.txt", renamed = "-新名称.txt";
+        File.WriteAllText(Path.Combine(path, file), "first\nsecond\n");
+        var change = (await repo.SnapshotAsync()).Changes.Single();
+        Check(change.Path == file && change.Unstaged && !change.Staged, "literal Unicode path");
+        var patch = await repo.WorkingDiffAsync(file, false);
+        await repo.StagePatchAsync(patch);
+        Check((await repo.WorkingDiffAsync(file, true)).Contains("+first"), "untracked patch staging");
+        await repo.UnstageAsync([file]);
+        Check((await repo.SnapshotAsync()).Changes.Single().IndexStatus == '?', "unstage before first commit");
+        await repo.StageAsync([file]);
+        await repo.CommitAsync("first\n\n提交正文");
+        var root = (await repo.HistoryAsync()).Single();
+        Check(root.Body == "提交正文" && (await repo.CommitFilesAsync(root.Hash)).Single().Path == file, "root commit and file list");
+        Check((await repo.CommitDiffAsync(root.Hash, file)).Contains("+first") &&
+            (await repo.FileTextAsync(root.Hash, file)).StartsWith("first") && (await repo.BlameAsync(file)).Contains("second"), "root diff, blob and blame");
+
+        File.Move(Path.Combine(path, file), Path.Combine(path, renamed));
+        await repo.StageAsync([file, renamed]);
+        Check((await repo.SnapshotAsync()).Changes.Single().OriginalPath == file, "rename status");
+        await repo.UnstageAsync([renamed]);
+        Check((await repo.SnapshotAsync()).Changes.Count == 2, "unstage both rename paths");
+        await repo.StageAsync([file, renamed]);
+        await repo.CommitAsync("rename");
+        Check((await repo.HistoryAsync("HEAD", file: renamed)).Count == 2 &&
+            (await repo.CommitDiffAsync("HEAD", renamed)).Contains("rename from"), "follow renames");
+        var between = await repo.CompareAsync(root.Hash, "HEAD");
+        Check(between.Files.Single().OriginalPath == file && (await repo.ComparisonDiffAsync(between, between.Files[0])).Contains("rename to"), "compare pinned versions across a rename");
+        var summary = await repo.SummaryAsync();
+        Check((await repo.TreeAsync("HEAD", "")).Single().Name == renamed && summary.Commits == 2 &&
+            summary.Authors.Single().Count == 2 && (await repo.ReflogAsync()).First().Hash == between.RightHash, "tree, summary and reflog agree on the repository");
+
+        File.AppendAllText(Path.Combine(path, renamed), "third\n");
+        await repo.StashAsync("储藏");
+        var stash = (await repo.SnapshotAsync()).Stashes.Single();
+        await repo.ApplyStashAsync(stash.Name, pop: true);
+        patch = await repo.WorkingDiffAsync(renamed, false);
+        await repo.StagePatchAsync(patch);
+        await repo.StagePatchAsync(patch, reverse: true);
+        Check((await repo.SnapshotAsync()).Changes.Single().Unstaged, "stash and reverse patch");
+        byte[] bytes = [0xff, 0xd8, 0, 0x45, 0x4a, 0xff, 0xd9];
+        File.WriteAllBytes(Path.Combine(path, "图.jpg"), bytes);
+        await repo.StageAsync(["图.jpg"]);
+        await repo.CommitAsync("add image");
+        Check((await repo.ImageBytesAsync("HEAD", "图.jpg"))!.SequenceEqual(bytes) &&
+            await repo.ImageBytesAsync("HEAD~", "图.jpg") is null, "blob fidelity and missing image side");
+    }
+
+    private static async Task MergeAndRemoteAsync(string scratch)
+    {
+        var repo = await GitRepository.InitAsync(Path.Combine(scratch, "merge"));
+        await CommitFileAsync(repo, "one", "base");
+        await repo.CreateBranchAsync("topic", checkout: true);
+        File.Delete(Path.Combine(repo.Root, "one"));
+        await repo.StageAsync(["one"]);
+        await repo.CommitAsync("delete");
+        await repo.CheckoutAsync("main");
+        await CommitFileAsync(repo, "one", "ours");
+        await ExpectAsync<GitException>(() => repo.MergeAsync("topic"));
+        var state = await repo.SnapshotAsync();
+        Check(state.Operation == "merge" && state.Changes.Single().Conflict, "modify/delete conflict");
+        await repo.AbortAsync();
+        await ExpectAsync<GitException>(() => repo.MergeAsync("topic"));
+        await repo.ResolveAsync("one", ours: false);
+        await repo.ContinueAsync();
+        var merge = (await repo.HistoryAsync("HEAD")).First();
+        Check(merge.Parents.Count == 2 && (await repo.CommitDiffAsync(merge.Hash, "one")).Contains("-ours"), "take deleted side and first-parent merge diff");
+
+        var bare = Path.Combine(scratch, "remote.git");
+        await CliAsync(scratch, "init", "--bare", bare);
+        await repo.AddRemoteAsync("origin", scratch);
+        await repo.SetRemoteUrlAsync("origin", bare);
+        Check(await repo.RemoteUrlAsync("origin") == bare, "edit the configured remote URL");
+        await repo.RenameBranchAsync("topic", "archived/topic");
+        Check((await repo.SnapshotAsync()).Branches.Any(b => b.Name == "archived/topic"), "rename a local branch");
+        await repo.PushAsync("origin", setUpstream: true);
+        var clone = await GitRepository.CloneAsync(bare, Path.Combine(scratch, "clone"));
+        await CommitFileAsync(repo, "remote", "new remote tip");
+        await repo.PushAsync();
+        await clone.FetchAsync();
+        await clone.PullAsync();
+        Check((await clone.SnapshotAsync()).Branches.Any(b => b.Current && b.Upstream == "origin/main") &&
+            (await clone.HeadMessageAsync()) == "new remote tip", "clone, fetch, tracking push and pull");
+        var linked = Path.Combine(scratch, "linked");
+        await CliAsync(clone.Root, "worktree", "add", "-b", "linked", linked, "main");
+        Check((await (await GitRepository.OpenAsync(linked)).SnapshotAsync()).Branch == "linked", "linked worktree");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await ExpectAsync<OperationCanceledException>(() => clone.HistoryAsync(cancellationToken: cancelled.Token));
+    }
+
+    private static async Task InteractiveRebaseAsync(string path)
+    {
+        var repo = await GitRepository.InitAsync(path);
+        foreach (var value in new[] { "one", "two", "three", "four", "five", "six" })
+            await CommitFileAsync(repo, value, value);
+        var commits = (await repo.HistoryAsync("HEAD")).Reverse().ToArray();
+        var head = commits[^1].Hash;
+        const string message = "保留 ' $(example)\n\n正文";
+        await repo.InteractiveRebaseAsync("main", head, [
+            new(commits[1].Hash, RebaseAction.Reword, message),
+            new(commits[0].Hash, RebaseAction.Fixup),
+            new(commits[2].Hash, RebaseAction.Squash),
+            new(commits[3].Hash, RebaseAction.Drop),
+            new(commits[4].Hash, RebaseAction.Edit),
+            new(commits[5].Hash, RebaseAction.Pick)]);
+        var edit = await repo.SnapshotAsync();
+        Check(edit.Operation == "rebase" && edit.RebaseEdit && await repo.HeadMessageAsync() == "five", "root rebase edit stop");
+        await repo.CommitAsync("five edited", amend: true);
+        await repo.ContinueAsync();
+        var updated = (await repo.HistoryAsync("HEAD")).Reverse().ToArray();
+        Check(updated.Length == 3 && updated[0].Subject == "保留 ' $(example)" && updated[0].Body.Contains("正文") &&
+            updated[0].Body.Contains("three") && !updated[0].Body.Contains("one") && updated[1].Subject == "five edited" &&
+            !File.Exists(Path.Combine(path, "four")), "reorder, reword, squash, fixup, drop and edit");
+        await ExpectAsync<GitException>(() => repo.InteractiveRebaseAsync("main", head, [new(updated[^1].Hash, RebaseAction.Edit)]));
+        await repo.InteractiveRebaseAsync("main", updated[^1].Hash, [new(updated[^1].Hash, RebaseAction.Edit)]);
+        await repo.AbortAsync();
+        Check((await repo.HistoryAsync("HEAD")).First().Hash == updated[^1].Hash && (await repo.SnapshotAsync()).Operation == null,
+            "stale plan rejection and rebase abort");
+    }
+
+    private static async Task CommitFileAsync(GitRepository repo, string path, string value)
+    {
+        await File.WriteAllTextAsync(Path.Combine(repo.Root, path), value + "\n");
+        await repo.StageAsync([path]);
+        await repo.CommitAsync(value);
+    }
+
+    private static async Task CliAsync(string directory, params string[] args)
+    {
+        var start = new ProcessStartInfo("git") { WorkingDirectory = directory, UseShellExecute = false };
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        using var command = Process.Start(start)!;
+        await command.WaitForExitAsync();
+        if (command.ExitCode != 0) throw new Exception($"git {args[0]} exited with {command.ExitCode}.");
+    }
+
+    private static async Task ExpectAsync<T>(Func<Task> action) where T : Exception
+    {
+        try { await action(); }
+        catch (T) { return; }
+        throw new Exception($"Expected {typeof(T).Name}.");
+    }
+
+    private static void Check(bool success, string label)
+    {
+        if (!success) throw new Exception("Failed: " + label);
+        Console.WriteLine("PASS " + label);
+    }
+}
