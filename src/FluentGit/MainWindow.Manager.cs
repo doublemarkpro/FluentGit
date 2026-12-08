@@ -42,16 +42,21 @@ internal sealed partial class MainWindow
     private async Task PreferencesAsync()
     {
         string[] themeKeys = ["系统", "浅色", "深色"];
-        var theme = new ComboBox { Header = L.Text("外观"), ItemsSource = themeKeys.Select(L.Text).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(themeKeys, Settings.Theme)) };
-        var language = new ComboBox { Header = L.Text("界面语言（重启后生效）"), ItemsSource = new[] { "简体中文", "English" }, SelectedIndex = Settings.Language == "en-US" ? 1 : 0 };
+        var theme = new ComboBox { Header = L.Text("主题"), ItemsSource = themeKeys.Select(L.Text).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(themeKeys, Settings.Theme)) };
+        var language = new ComboBox { Header = L.Text("界面语言"), ItemsSource = new[] { "简体中文", "English" }, SelectedIndex = Settings.Language == "en-US" ? 1 : 0 };
+        var restartHint = new TextBlock { Text = L.Text("应用后将自动重启并恢复仓库标签。"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        language.SelectionChanged += (_, _) => restartHint.Visibility =
+            (language.SelectedIndex == 1) != (Settings.Language == "en-US") ? Visibility.Visible : Visibility.Collapsed;
         var accent = new AccentSelector(Settings.AccentColor, SystemAccent);
         var installedFonts = CodeFontPicker.InstalledFamilies();
         var uiFont = new CodeFontPicker(L.Text("界面字体"), CodeTypeface.Interface, installedFonts);
         var treeFont = new CodeFontPicker(L.Text("文件树代码字体"), CodeTypeface.FileTree, installedFonts);
         var diffFont = new CodeFontPicker(L.Text("提交差异字体"), CodeTypeface.History, installedFonts);
         var layout = new ComboBox { Header = L.Text("仓库标签位置"), ItemsSource = new[] { L.Text("顶部标签栏"), L.Text("左侧仓库栏") }, SelectedIndex = Settings.VerticalTabs ? 1 : 0 };
-        var notifications = new ToggleSwitch { Header = L.Text("定期读取当前仓库的 GitHub 未读通知"), IsOn = Settings.PollNotifications, OnContent = L.Text("开启"), OffContent = L.Text("停用") };
-        var trace = new ToggleSwitch { Header = L.Text("在 Git 命令记录中显示命令名、耗时和退出码"), IsOn = Settings.TraceGit, OnContent = L.Text("开启"), OffContent = L.Text("停用") };
+        var notifications = new ToggleSwitch { IsOn = Settings.PollNotifications };
+        var trace = new ToggleSwitch { IsOn = Settings.TraceGit };
+        var channel = new ComboBox { Header = L.Text("更新通道"), ItemsSource = new[] { L.Text("稳定版"), L.Text("稳定版和预发布版") },
+            SelectedIndex = IncludePreviews ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var zoom = new NumberBox
         {
             Header = L.Text("工作区缩放（%）"),
@@ -61,9 +66,29 @@ internal sealed partial class MainWindow
             Value = Settings.Zoom,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact
         };
-        var form = new StackPanel { Spacing = 13, Margin = new(0, 0, 16, 0), Width = Math.Clamp(frame.ActualWidth - 110, 180, 400) };
-        form.Children.Add(language); form.Children.Add(theme); form.Children.Add(accent); form.Children.Add(uiFont); form.Children.Add(treeFont); form.Children.Add(diffFont);
-        form.Children.Add(layout); form.Children.Add(zoom); form.Children.Add(notifications); form.Children.Add(trace);
+        var general = new StackPanel { Spacing = 12 };
+        general.Children.Add(PreferenceColumns(language, theme));
+        general.Children.Add(restartHint);
+        general.Children.Add(accent);
+        general.Children.Add(PreferenceColumns(layout, zoom));
+        var fonts = new StackPanel { Spacing = 12 };
+        fonts.Children.Add(uiFont); fonts.Children.Add(treeFont); fonts.Children.Add(diffFont);
+        var advanced = new StackPanel { Spacing = 12 };
+        advanced.Children.Add(channel);
+        advanced.Children.Add(PreferenceSwitch(L.Text("定期读取当前仓库的 GitHub 未读通知"), notifications));
+        advanced.Children.Add(PreferenceSwitch(L.Text("在 Git 命令记录中显示命令名、耗时和退出码"), trace));
+
+        var sections = new SelectorBar();
+        var generalTab = new SelectorBarItem { Text = L.Text("常规") };
+        var fontsTab = new SelectorBarItem { Text = L.Text("字体") };
+        var advancedTab = new SelectorBarItem { Text = L.Text("高级") };
+        sections.Items.Add(generalTab); sections.Items.Add(fontsTab); sections.Items.Add(advancedTab);
+        sections.SelectedItem = generalTab;
+        var sectionBody = new ContentControl { Content = general, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        sections.SelectionChanged += (_, _) => sectionBody.Content = sections.SelectedItem == fontsTab ? fonts :
+            sections.SelectedItem == advancedTab ? advanced : general;
+        var form = new StackPanel { Spacing = 12, Margin = new(0, 0, 12, 0), Width = Math.Clamp(frame.ActualWidth - 110, 180, 460) };
+        form.Children.Add(sections); form.Children.Add(sectionBody);
         var dialog = new ContentDialog { XamlRoot = frame.XamlRoot, RequestedTheme = frame.ActualTheme,
             Title = L.Text("偏好设置"), PrimaryButtonText = L.Text("应用"), CloseButtonText = L.Text("取消"),
             Content = form };
@@ -82,9 +107,9 @@ internal sealed partial class MainWindow
             zoom.Value = defaults.Zoom;
             notifications.IsOn = defaults.PollNotifications;
             trace.IsOn = defaults.TraceGit;
+            channel.SelectedIndex = AppVersion.Contains('-') ? 1 : 0;
         };
-        dialog.Resources["ContentDialogMaxHeight"] = double.PositiveInfinity;
-        void FitWidth(object sender, SizeChangedEventArgs e) => form.Width = Math.Clamp(e.NewSize.Width - 110, 180, 400);
+        void FitWidth(object sender, SizeChangedEventArgs e) => form.Width = Math.Clamp(e.NewSize.Width - 110, 180, 460);
         form.Loaded += (_, _) =>
         {
             for (DependencyObject? parent = form; parent != null; parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
@@ -95,13 +120,21 @@ internal sealed partial class MainWindow
                 break;
             }
         };
-        accent.ValidityChanged += (_, _) => dialog.IsPrimaryButtonEnabled = accent.Value != null;
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            if (accent.Value != null) return;
+            args.Cancel = true;
+            sections.SelectedItem = generalTab;
+            accent.FocusHex();
+        };
         frame.SizeChanged += FitWidth;
         ContentDialogResult result;
         try { result = await dialog.ShowAsync(); }
         finally { frame.SizeChanged -= FitWidth; }
         if (result != ContentDialogResult.Primary || accent.Value is not string color) return;
-        Settings.Language = language.SelectedIndex == 1 ? "en-US" : "zh-CN";
+        var nextLanguage = language.SelectedIndex == 1 ? "en-US" : "zh-CN";
+        bool restart = nextLanguage != Settings.Language;
+        Settings.Language = nextLanguage;
         Settings.Theme = themeKeys[theme.SelectedIndex]; Settings.AccentColor = color;
         Settings.InterfaceFontFamily = uiFont.FamilyName; Settings.InterfaceFontSize = uiFont.FontSizeValue;
         Settings.TreeFontFamily = treeFont.FamilyName; Settings.TreeFontSize = treeFont.FontSizeValue;
@@ -110,7 +143,71 @@ internal sealed partial class MainWindow
         Settings.VerticalTabs = layout.SelectedIndex == 1; Settings.PollNotifications = notifications.IsOn;
         Settings.Zoom = double.IsFinite(zoom.Value) ? Math.Clamp((int)zoom.Value, 70, 160) : 100;
         FluentGit.Core.GitDiagnostics.Enabled = Settings.TraceGit = trace.IsOn;
-        Settings.Save(); ApplyAppearance(); DockTabs(); UpdateZoom(); UpdateNotificationPolling();
+        Settings.IncludePreviewUpdates = channel.SelectedIndex == 1;
+        Settings.Save();
+        if (restart) { RestartForLanguageWhenIdle(); return; }
+        ApplyAppearance(); DockTabs(); UpdateZoom(); UpdateNotificationPolling();
+    }
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? restartTimer;
+
+    private void RestartForLanguageWhenIdle()
+    {
+        if (restartTimer != null) return;
+        restartTimer = DispatcherQueue.CreateTimer();
+        restartTimer.Interval = TimeSpan.FromMilliseconds(250);
+        restartTimer.Tick += (_, _) =>
+        {
+            if (busyCount > 0 || sessions.Any(s => s.IsWorking) || DialogIsOpen()) return;
+            restartTimer.Stop();
+            restartTimer = null;
+            try
+            {
+                var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+                start.ArgumentList.Add("--restore-tabs");
+                start.ArgumentList.Add((current == null ? -1 : sessions.IndexOf(current)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                foreach (var session in sessions) start.ArgumentList.Add(session.Repository.Root);
+                using var next = System.Diagnostics.Process.Start(start);
+                Application.Current.Exit();
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                message.Title = L.Text("自动重启失败，请重新打开 FluentGit。");
+                message.Message = ex.Message; message.Severity = InfoBarSeverity.Error; message.IsOpen = true;
+            }
+        };
+        restartTimer.Start();
+    }
+
+    private static Grid PreferenceColumns(FrameworkElement first, FrameworkElement second)
+    {
+        var pair = new Grid { ColumnSpacing = 12 };
+        pair.RowDefinitions.Add(AutoRow()); pair.RowDefinitions.Add(AutoRow());
+        pair.ColumnDefinitions.Add(StarCol()); pair.ColumnDefinitions.Add(StarCol());
+        first.HorizontalAlignment = second.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Place(pair, first); Place(pair, second, column: 1);
+        pair.SizeChanged += (_, e) =>
+        {
+            bool stacked = e.NewSize.Width < 390;
+            pair.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            pair.ColumnSpacing = stacked ? 0 : 12;
+            pair.RowSpacing = stacked ? 12 : 0;
+            Grid.SetColumn(second, stacked ? 0 : 1);
+            Grid.SetRow(second, stacked ? 1 : 0);
+        };
+        return pair;
+    }
+
+    private static Grid PreferenceSwitch(string title, ToggleSwitch toggle)
+    {
+        var row = new Grid { ColumnSpacing = 12 };
+        row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol());
+        toggle.MinWidth = 0;
+        toggle.OnContent = toggle.OffContent = "";
+        Name(toggle, title);
+        Place(row, new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+        Place(row, toggle, column: 1);
+        return row;
     }
 
     private sealed record LaunchItem(string Text, Func<Task> Run)

@@ -1,31 +1,152 @@
+using System.Diagnostics;
 using System.Net.Http;
 using System.Reflection;
 using FluentGit.Core;
-using Windows.System;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
 
 namespace FluentGit;
 
 internal sealed partial class MainWindow
 {
-    private static readonly HttpClient Releases = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient Releases = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private static string AppVersion => typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+    private bool IncludePreviews => Settings.IncludePreviewUpdates ?? AppVersion.Contains('-');
+    private bool checkingForUpdates;
 
     private async Task CheckForUpdatesAsync()
     {
-        var version = typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
-        PublishedRelease? release;
-        try { release = await PublishedRelease.LatestAsync(Releases, version); }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidDataException or System.Text.Json.JsonException)
+        if (checkingForUpdates) return;
+        using var cancellation = new CancellationTokenSource();
+        var ring = new ProgressRing { IsActive = true, Width = 24, Height = 24 };
+        var statusText = new TextBlock { Text = L.Text("正在从 GitHub 检查更新…"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetLiveSetting(statusText, AutomationLiveSetting.Polite);
+        var statusRow = new Grid { ColumnSpacing = 10 };
+        statusRow.ColumnDefinitions.Add(Chrome.AutoCol()); statusRow.ColumnDefinitions.Add(Chrome.StarCol());
+        Chrome.Place(statusRow, ring); Chrome.Place(statusRow, statusText, column: 1);
+        var progress = new ProgressBar { Minimum = 0, Maximum = 100, Visibility = Visibility.Collapsed };
+        var notes = new TextBlock { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
+        var noteScroll = new ScrollViewer { Content = notes, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var details = new StackPanel { Spacing = 5, Visibility = Visibility.Collapsed };
+        details.Children.Add(Chrome.Label(L.Text("更新说明"), 14, Chrome.Ink, true));
+        details.Children.Add(new Border { Child = noteScroll, Background = Chrome.Brush(Chrome.CanvasColor),
+            BorderBrush = Chrome.Brush(Chrome.Line), BorderThickness = new(1), CornerRadius = new(6), Padding = new(12, 8, 12, 8) });
+        var releaseLink = new HyperlinkButton { Content = L.Text("在 GitHub 查看发布说明"), Visibility = Visibility.Collapsed };
+        var body = new StackPanel { Spacing = 10 };
+        body.Children.Add(Chrome.Label($"FluentGit {AppVersion}  ·  " + (IncludePreviews ? L.Text("稳定版和预发布版") : L.Text("稳定版")), 13, Chrome.Muted));
+        body.Children.Add(statusRow); body.Children.Add(progress); body.Children.Add(details); body.Children.Add(releaseLink);
+        var dialog = new ContentDialog { XamlRoot = frame.XamlRoot, RequestedTheme = frame.ActualTheme, Title = L.Text("检查更新"),
+            Content = body, CloseButtonText = L.Text("取消") };
+        PublishedRelease? release = null;
+        DirectoryInfo? downloadFolder = null;
+        string? verified = null;
+        bool launchInstaller = false;
+        bool handedOff = false;
+        async Task LoadAsync(bool download)
         {
-            await NoticeAsync(L.Text("检查更新"), L.Format($"无法从 GitHub 检查更新。请稍后重试。\n\n{e.Message}"));
-            return;
+            dialog.IsPrimaryButtonEnabled = false;
+            dialog.CloseButtonText = L.Text("取消");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
+            timeout.CancelAfter(download ? TimeSpan.FromMinutes(30) : TimeSpan.FromSeconds(20));
+            try
+            {
+                if (download && release != null)
+                {
+                    downloadFolder ??= Directory.CreateTempSubdirectory("FluentGit-update-");
+                    progress.Value = 0;
+                    progress.IsIndeterminate = release.InstallerSize <= 0;
+                    progress.Visibility = Visibility.Visible;
+                    statusText.Text = L.Text("正在下载并校验安装包…");
+                    var meter = new Progress<int>(p => { if (!cancellation.IsCancellationRequested) { progress.IsIndeterminate = false; progress.Value = p; } });
+                    verified = await release.DownloadAsync(Releases, downloadFolder.FullName, meter, timeout.Token);
+                    if (cancellation.IsCancellationRequested) return;
+                    statusText.Text = L.Text("下载完成，SHA256 校验通过。");
+                    dialog.PrimaryButtonText = L.Text("打开安装向导");
+                }
+                else
+                {
+                    ring.IsActive = true; ring.Visibility = Visibility.Visible;
+                    dialog.PrimaryButtonText = "";
+                    releaseLink.Visibility = details.Visibility = Visibility.Collapsed;
+                    statusText.Text = L.Text("正在从 GitHub 检查更新…");
+                    release = await PublishedRelease.LatestAsync(Releases, AppVersion, timeout.Token, IncludePreviews);
+                    if (cancellation.IsCancellationRequested) return;
+                    if (release is { IsNewer: true })
+                    {
+                        dialog.Title = L.Format($"发现新版本 {release.Tag}");
+                        statusText.Text = L.Format($"可用版本：{release.Tag}");
+                        if (release.InstallerSize > 0) statusText.Text += $"   ·   Windows x64   ·   {release.InstallerSize / 1048576d:0.0} MiB";
+                        notes.Text = release.NotesAreHtml ? Windows.Data.Html.HtmlUtilities.ConvertToText(release.Notes).Trim()
+                            : Markdig.Markdown.ToPlainText(release.Notes).Trim();
+                        details.Visibility = notes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                        releaseLink.NavigateUri = release.Page; releaseLink.Visibility = Visibility.Visible;
+                        dialog.PrimaryButtonText = release.CanDownload ? L.Text("下载安装包") : "";
+                    }
+                    else statusText.Text = release == null ? L.Text("此通道暂无可用版本。") : L.Text("已是最新版本。");
+                }
+            }
+            catch (HttpRequestException e) when (e.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests)
+            {
+                if (cancellation.IsCancellationRequested) return;
+                statusText.Text = L.Text("GitHub 暂时限制了此网络的请求。请稍后再试，或打开发布页。");
+                releaseLink.NavigateUri = release?.Page ?? new Uri($"https://github.com/{PublishedRelease.Repository}/releases");
+                releaseLink.Visibility = Visibility.Visible;
+                dialog.PrimaryButtonText = L.Text("重试");
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException)
+            {
+                if (cancellation.IsCancellationRequested) return;
+                statusText.Text = (download ? L.Text("下载安装包失败。") : L.Text("无法从 GitHub 检查更新。")) + "\n" + e.Message;
+                releaseLink.NavigateUri = release?.Page ?? new Uri($"https://github.com/{PublishedRelease.Repository}/releases");
+                releaseLink.Visibility = Visibility.Visible;
+                dialog.PrimaryButtonText = L.Text("重试");
+            }
+            finally
+            {
+                if (!cancellation.IsCancellationRequested)
+                {
+                    ring.IsActive = false; ring.Visibility = progress.Visibility = Visibility.Collapsed;
+                    statusRow.ColumnSpacing = 0;
+                    dialog.IsPrimaryButtonEnabled = true; dialog.CloseButtonText = L.Text("关闭");
+                }
+            }
         }
-        if (release == null) { await NoticeAsync(L.Text("检查更新"), L.Text("GitHub 上暂无可访问的正式版本。")); return; }
-        if (!release.IsNewer)
+        Task operation = Task.CompletedTask;
+        dialog.Opened += (_, _) => operation = LoadAsync(false);
+        dialog.PrimaryButtonClick += (_, args) =>
         {
-            await NoticeAsync(L.Text("检查更新"), L.Format($"已是最新版本。\n\n已安装：{version}\nGitHub 最新正式版：{release.Tag}"));
-            return;
+            if (verified != null) { launchInstaller = true; return; }
+            args.Cancel = true;
+            operation = LoadAsync(release?.CanDownload == true);
+        };
+        dialog.Closing += (_, _) => cancellation.Cancel();
+        void OnClosed(object sender, WindowEventArgs args) { cancellation.Cancel(); dialog.Hide(); }
+        checkingForUpdates = true;
+        Closed += OnClosed;
+        try
+        {
+            await dialog.ShowAsync();
+            if (launchInstaller && verified != null)
+            {
+                using var installer = Process.Start(new ProcessStartInfo(verified) { UseShellExecute = true });
+                handedOff = true;
+            }
         }
-        if (await DialogAsync(L.Text("发现新版本"), L.Format($"已安装：{version}\n可用版本：{release.Tag}"), L.Text("查看发布并下载")))
-            await Launcher.LaunchUriAsync(release.Page);
+        finally
+        {
+            Closed -= OnClosed; cancellation.Cancel();
+            try { await operation; }
+            finally
+            {
+                checkingForUpdates = false;
+                if (!handedOff && downloadFolder != null)
+                {
+                    if (verified != null) File.Delete(verified);
+                    downloadFolder.Delete();
+                }
+            }
+        }
     }
 }

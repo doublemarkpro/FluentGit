@@ -17,6 +17,7 @@ internal sealed class ClientSettings
     public int Zoom { get; set; } = 100;
     public bool PollNotifications { get; set; }
     public bool TraceGit { get; set; }
+    public bool? IncludePreviewUpdates { get; set; }
     public Dictionary<string, List<string>> Workspaces { get; set; } = [];
     public Dictionary<string, string[]> Collapsed { get; set; } = [];
     public Dictionary<string, string[]> PinnedRefs { get; set; } = [];

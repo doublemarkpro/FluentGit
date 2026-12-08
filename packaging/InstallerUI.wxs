@@ -3,6 +3,8 @@
   <Fragment>
     <Property Id="DefaultUIFont" Value="WixUI_Font_Normal"/>
     <Property Id="LaunchOnFinish" Value="1"/>
+    <SetProperty Id="CreateDesktopLink" Value="1" After="MigrateFeatureStates" Sequence="ui"
+                 Condition="(&amp;DesktopShortcut = 3) OR (!DesktopShortcut = 3 AND &amp;DesktopShortcut = -1)"/>
     <Binary Id="AppIcon" SourceFile="$(PublishDir)\Assets\FluentGit.ico"/>
     <CustomAction Id="OpenFluentGit" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]FluentGit.exe&quot;" Execute="immediate" Return="asyncNoWait"/>
 
@@ -17,6 +19,28 @@
       <DialogRef Id="UserExit"/>
       <DialogRef Id="FilesInUse"/>
       <DialogRef Id="MsiRMFilesInUse"/>
+      <DialogRef Id="BrowseDlg"/>
+
+      <Dialog Id="InstallOptions" Width="360" Height="175" Title="FluentGit 安装程序">
+        <Control Id="Title" Type="Text" X="15" Y="12" Width="330" Height="23" Text="{\WixUI_Font_Bigger}安装选项"/>
+        <Control Id="FolderLabel" Type="Text" X="15" Y="44" Width="330" Height="14" Text="安装位置"/>
+        <Control Id="Folder" Type="PathEdit" X="15" Y="62" Width="264" Height="19" Property="INSTALLFOLDER" DisableCondition="Installed"/>
+        <Control Id="Browse" Type="PushButton" X="284" Y="62" Width="61" Height="19" Text="浏览…" DisableCondition="Installed">
+          <Publish Property="_BrowseProperty" Value="INSTALLFOLDER" Order="1"/>
+          <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2"/>
+        </Control>
+        <Control Id="Desktop" Type="CheckBox" X="15" Y="100" Width="300" Height="17" Property="CreateDesktopLink" CheckBoxValue="1" Text="创建桌面快捷方式"/>
+        <Control Id="Divider" Type="Line" X="0" Y="137" Width="360" Height="0"/>
+        <Control Id="Install" Type="PushButton" X="210" Y="146" Width="64" Height="18" Default="yes" Text="确认并继续">
+          <Publish Event="SetTargetPath" Value="INSTALLFOLDER" Order="1" Condition="NOT Installed"/>
+          <Publish Event="AddLocal" Value="DesktopShortcut" Order="2" Condition="CreateDesktopLink = &quot;1&quot;"/>
+          <Publish Event="Remove" Value="DesktopShortcut" Order="3" Condition="NOT CreateDesktopLink"/>
+          <Publish Event="EndDialog" Value="Return" Order="4"/>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="281" Y="146" Width="64" Height="18" Cancel="yes" Text="取消">
+          <Publish Event="SpawnDialog" Value="CancelDlg"/>
+        </Control>
+      </Dialog>
 
       <Dialog Id="FluentGitFinish" Width="335" Height="148" Title="FluentGit 安装程序">
         <Control Id="AppMark" Type="Icon" X="15" Y="17" Width="28" Height="28" IconSize="32" FixedSize="yes" Text="AppIcon"/>
@@ -34,6 +58,7 @@
         </Control>
       </Dialog>
       <InstallUISequence>
+        <Show Dialog="InstallOptions" Before="ProgressDlg" Condition="NOT (REMOVE OR REINSTALL OR RESUME OR PATCH OR Preselected)"/>
         <Show Dialog="FluentGitFinish" OnExit="success"/>
       </InstallUISequence>
     </UI>

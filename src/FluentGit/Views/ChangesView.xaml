@@ -67,38 +67,40 @@
             </Grid>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid Margin="20" RowSpacing="12">
+    <Grid Padding="{StaticResource WorkspacePadding}" RowSpacing="{StaticResource WorkspaceRowSpacing}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <Grid ColumnSpacing="12">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="{ui:Translate Key='工作区更改'}" Style="{StaticResource Heading}" ui:UiText.BaseSize="26"/>
-            <TextBlock x:Name="Summary" Grid.Column="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ui:UiText.BaseSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-            <DropDownButton x:Name="PatchMenu" Grid.Column="2" Content="{ui:Translate Key='补丁'}">
-                <DropDownButton.Flyout>
-                    <MenuFlyout>
-                        <MenuFlyoutItem x:Name="SaveSelection" Text="{ui:Translate Key='将所选文件保存为补丁…'}" Click="SaveSelectionClicked"/>
-                        <MenuFlyoutItem x:Name="CopySelection" Text="{ui:Translate Key='复制所选文件的补丁'}" Click="CopySelectionClicked"/>
-                        <MenuFlyoutSeparator/>
-                        <MenuFlyoutItem Text="{ui:Translate Key='从文件应用补丁…'}" Click="ImportFileClicked"/>
-                        <MenuFlyoutItem Text="{ui:Translate Key='从剪贴板应用补丁…'}" Click="ImportClipboardClicked"/>
-                    </MenuFlyout>
-                </DropDownButton.Flyout>
-            </DropDownButton>
-        </Grid>
-        <StackPanel x:Name="Notices" Grid.Row="1" Spacing="6" Visibility="Collapsed">
-            <InfoBar x:Name="ErrorNotice" Title="{ui:Translate Key='Git 操作失败'}" Severity="Error" Closed="NoticeClosed"/>
-            <Border x:Name="OperationPanel" Visibility="Collapsed" Padding="10,6" Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" CornerRadius="6">
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock ui:UiText.BaseSize="14" x:Name="OperationLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <Button Grid.Column="1" Content="{ui:Translate Key='继续'}" Click="ContinueOperation"/>
-                    <Button Grid.Column="2" Content="{ui:Translate Key='中止'}" Click="AbortOperation"/>
-                </Grid>
-            </Border>
+        <StackPanel Spacing="{StaticResource WorkspaceRowSpacing}">
+            <Grid x:Name="HeadingRow" ColumnSpacing="9">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="{ui:Translate Key='工作区更改'}" Style="{StaticResource Heading}" ui:UiText.BaseSize="{StaticResource WorkspaceTitleSize}"/>
+                <TextBlock x:Name="Summary" Grid.Column="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ui:UiText.BaseSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <DropDownButton x:Name="PatchMenu" Grid.Column="2" Content="{ui:Translate Key='补丁'}">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem x:Name="SaveSelection" Text="{ui:Translate Key='将所选文件保存为补丁…'}" Click="SaveSelectionClicked"/>
+                            <MenuFlyoutItem x:Name="CopySelection" Text="{ui:Translate Key='复制所选文件的补丁'}" Click="CopySelectionClicked"/>
+                            <MenuFlyoutSeparator/>
+                            <MenuFlyoutItem Text="{ui:Translate Key='从文件应用补丁…'}" Click="ImportFileClicked"/>
+                            <MenuFlyoutItem Text="{ui:Translate Key='从剪贴板应用补丁…'}" Click="ImportClipboardClicked"/>
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+            </Grid>
+            <StackPanel x:Name="Notices" Spacing="6" Visibility="Collapsed">
+                <InfoBar x:Name="ErrorNotice" Title="{ui:Translate Key='Git 操作失败'}" Severity="Error" Closed="NoticeClosed"/>
+                <Border x:Name="OperationPanel" Visibility="Collapsed" Padding="10,6" Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" CornerRadius="6">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock ui:UiText.BaseSize="14" x:Name="OperationLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <Button Grid.Column="1" Content="{ui:Translate Key='继续'}" Click="ContinueOperation"/>
+                        <Button Grid.Column="2" Content="{ui:Translate Key='中止'}" Click="AbortOperation"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
         </StackPanel>
-        <Grid x:Name="Workspace" Grid.Row="2" ColumnSpacing="12">
+        <Grid x:Name="Workspace" Grid.Row="1" ColumnSpacing="12">
             <Grid.ColumnDefinitions><ColumnDefinition x:Name="FilesColumn" Width="284"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Grid RowSpacing="10">
                 <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

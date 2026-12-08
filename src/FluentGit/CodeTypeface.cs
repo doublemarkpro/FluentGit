@@ -16,6 +16,8 @@ public sealed class CodeTypeface : DependencyObject
     public FontFamily Family => (FontFamily)GetValue(FamilyProperty);
     public double Size => (double)GetValue(SizeProperty);
     public double GutterWidth => (double)GetValue(GutterWidthProperty);
+    public static readonly DependencyProperty HeaderHeightProperty = DependencyProperty.Register(nameof(HeaderHeight), typeof(double), typeof(CodeTypeface), new PropertyMetadata(32d));
+    public double HeaderHeight => (double)GetValue(HeaderHeightProperty);
 
     internal static void Apply(ClientSettings settings)
     {
@@ -23,6 +25,14 @@ public sealed class CodeTypeface : DependencyObject
         var resources = Application.Current.Resources;
         resources["ContentControlThemeFontFamily"] = Interface.Family;
         resources["ControlContentThemeFontSize"] = Interface.Size;
+        // Reserve the same text line, padding and border as the history search box on every page.
+        var line = new TextBlock { FontFamily = Interface.Family, FontSize = Interface.Size,
+            Text = L.Text("搜索说明、作者、路径或哈希") };
+        line.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var padding = (Thickness)resources["TextControlThemePadding"];
+        var border = (Thickness)resources["TextControlBorderThemeThickness"];
+        Interface.SetValue(HeaderHeightProperty,
+            Math.Max(32, Math.Ceiling(line.DesiredSize.Height + padding.Top + padding.Bottom + border.Top + border.Bottom)));
         FileTree.Set(settings.TreeFontFamily, settings.TreeFontSize, "Cascadia Mono, Consolas", 13);
         History.Set(settings.DiffFontFamily, settings.DiffFontSize, "Consolas", 12);
     }

@@ -28,6 +28,22 @@ internal sealed class CodeFontPicker : Grid
         Chrome.Name(size, L.Format($"{title}字号"));
         Chrome.Place(this, family);
         Chrome.Place(this, size, column: 1);
+        RowSpacing = 4;
+        RowDefinitions.Add(Chrome.AutoRow()); RowDefinitions.Add(Chrome.AutoRow());
+        var preview = new TextBlock { Text = current == CodeTypeface.Interface ? L.Text("提交历史 · FluentGit 0123") :
+                current == CodeTypeface.FileTree ? "int main() { return 0; }" : "+ const count = 42;",
+            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(8, 3, 8, 3) };
+        var surface = new Border { Child = preview, CornerRadius = new(4), Background = Chrome.Brush(Chrome.CanvasColor) };
+        Chrome.Place(this, surface, row: 1);
+        Grid.SetColumnSpan(surface, 2);
+        void Preview()
+        {
+            preview.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(FamilyName);
+            preview.FontSize = FontSizeValue;
+        }
+        family.SelectionChanged += (_, _) => Preview();
+        size.ValueChanged += (_, _) => Preview();
+        Preview();
     }
 
     internal void Select(string name, double points)

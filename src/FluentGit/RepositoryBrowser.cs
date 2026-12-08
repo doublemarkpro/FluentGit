@@ -25,7 +25,7 @@ internal sealed partial class RepositoryBrowser : Grid
     internal RepositoryBrowser(MainWindow window, GitRepository repo, Func<string, Task> history, Func<string,string,bool,Task> pathHistory, Func<string, Func<Task>, Task> mutate)
     {
         this.window = window; this.repo = repo; this.history = history; this.pathHistory = pathHistory; this.mutate = mutate;
-        Padding = new(22, 17, 22, 17); RowSpacing = 13;
+        Padding = WorkspacePadding; RowSpacing = WorkspaceRowSpacing;
         RowDefinitions.Add(AutoRow()); RowDefinitions.Add(StarRow());
     }
     internal async Task LoadAsync(string view, string? reference)
@@ -35,8 +35,11 @@ internal sealed partial class RepositoryBrowser : Grid
         Children.Clear();
         var rev = reference ?? "HEAD";
         var title = view switch { "reflog" => L.Text("引用日志"), "ignored" => L.Text("已忽略的文件"), "files" => L.Text("文件树"), "tools" => L.Text("子模块与扩展"), "sizes" => L.Text("文件大小分布"), "benchmark" => L.Text("性能测量"), "requests" => L.Text("拉取请求"), _ => L.Text("仓库概览") };
-        var heading = Row(12); heading.Children.Add(Label(title, 24, Ink, true));
-        if (view == "files") heading.Children.Add(Label(rev, 13, Green, true));
+        var heading = new Grid { ColumnSpacing = 9 };
+        UiText.BindHeaderHeight(heading);
+        heading.ColumnDefinitions.Add(AutoCol()); heading.ColumnDefinitions.Add(StarCol());
+        Place(heading, Label(title, WorkspaceTitleSize, Ink, true));
+        if (view == "files") Place(heading, Label(rev, 13, Green, true), column: 1);
         Place(this, heading);
         switch (view)
         {

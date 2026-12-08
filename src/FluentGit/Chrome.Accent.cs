@@ -9,6 +9,7 @@ internal static partial class Chrome
     private static readonly Color White = Microsoft.UI.Colors.White, Black = Microsoft.UI.Colors.Black;
     private static Color chosen = Color(Green), foreground = Color(Green), tint = Color(Tint);
     private static readonly SolidColorBrush accentFill = new(), secondaryFill = new(), tertiaryFill = new(), onAccent = new();
+    private static readonly SolidColorBrush brandTip = new();
 
     internal static bool TryAccent(string? text, out Color result)
     {
@@ -39,6 +40,7 @@ internal static partial class Chrome
         var text = Luminance(color) > .179 ? Black : White;
         accentFill.Color = color;
         onAccent.Color = text;
+        brandTip.Color = Mix(color, text, .75);
         secondaryFill.Color = Mix(color, text, .07);
         tertiaryFill.Color = Mix(color, text, .12);
     }

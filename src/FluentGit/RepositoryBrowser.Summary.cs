@@ -11,14 +11,23 @@ internal sealed partial class RepositoryBrowser
     {
         var section = new StackPanel { Spacing = 10 };
         section.Children.Add(Label(L.Text("提交活动"), 18, Ink, true));
-        var filters = new Grid { ColumnSpacing = 10 };
-        filters.ColumnDefinitions.Add(new() { Width = new(100) }); filters.ColumnDefinitions.Add(StarCol()); filters.ColumnDefinitions.Add(StarCol());
+        var filters = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal };
         var period = new ComboBox { Header = L.Text("周期"), ItemsSource = new[] { L.Text("近 12 周"), L.Text("近 12 个月") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var refs = state.Branches.Select(b => (b.Remote ? "refs/remotes/" : "refs/heads/") + b.Name).ToArray();
         var branches = new ComboBox { Header = L.Text("分支"), HorizontalAlignment = HorizontalAlignment.Stretch };
         branches.Items.Add(L.Text("所有引用")); foreach (var b in state.Branches) branches.Items.Add(b.Name); branches.SelectedIndex = 0;
         var authors = new ComboBox { Header = L.Text("作者"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        Place(filters, period); Place(filters, branches, column: 1); Place(filters, authors, column: 2); section.Children.Add(filters);
+        foreach (var combo in new[] { period, branches, authors })
+        {
+            combo.Margin = new(0, 0, 10, 4);
+            combo.SelectionChanged += (_, _) => ToolTipService.SetToolTip(combo, combo.SelectedItem?.ToString());
+            filters.Children.Add(combo);
+        }
+        void FitFilters() => filters.ItemWidth = Math.Min(Math.Max(1, section.ActualWidth), Math.Max(180, 200 * period.FontSize / 14));
+        filters.ItemWidth = 200;
+        section.SizeChanged += (_, _) => FitFilters();
+        period.RegisterPropertyChangedCallback(Control.FontSizeProperty, (_, _) => FitFilters());
+        section.Children.Add(filters);
         var caption = Label("", 13, Muted); caption.TextWrapping = TextWrapping.Wrap;
         section.Children.Add(caption);
         var chart = new Grid { ColumnSpacing = 3, Height = 155, MinWidth = 385 };

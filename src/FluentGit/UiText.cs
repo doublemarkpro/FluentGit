@@ -35,6 +35,9 @@ public sealed class UiText : DependencyObject
         public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
     }
     private static readonly TextSizeAdjustment Adjustment = new();
+    internal static void BindHeaderHeight(FrameworkElement heading) =>
+        heading.SetBinding(FrameworkElement.MinHeightProperty, new Binding { Source = CodeTypeface.Interface,
+            Path = new(nameof(CodeTypeface.HeaderHeight)), Mode = BindingMode.OneWay });
     private static readonly TextSizeAdjustment WidthAdjustment = new(forWidth: true);
     private static void Bind(FrameworkElement element, double baseSize)
     {

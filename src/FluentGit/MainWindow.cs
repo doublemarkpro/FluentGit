@@ -44,7 +44,7 @@ internal sealed partial class MainWindow : Window
     private void SystemColorsChanged(Windows.UI.ViewManagement.UISettings _, object args) =>
         DispatcherQueue.TryEnqueue(() => { if (Settings.AccentColor == "system") ApplyPalette(); });
 
-    internal MainWindow(string? initialPath)
+    internal MainWindow(string? initialPath, string[]? restoredTabs = null, int activeTab = -1)
     {
         Title = "FluentGit";
         CodeTypeface.Apply(Settings);
@@ -53,8 +53,7 @@ internal sealed partial class MainWindow : Window
         var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         var area = display.WorkArea;
         AppWindow.Resize(new SizeInt32(Math.Min(area.Width, 1380), Math.Min(area.Height, 900)));
-        string icon = Path.Combine(AppContext.BaseDirectory, "Assets", "FluentGit.ico");
-        if (File.Exists(icon)) AppWindow.SetIcon(icon);
+        ApplicationIcon.Attach(this);
         for (int i = 0; i < 6; i++) frame.RowDefinitions.Add(i == 4 ? StarRow() : AutoRow());
         frame.RowDefinitions[2].Height = new GridLength(2);
         var titleRow = new Grid { Height = 43, Padding = new(18, 0, 0, 0), Background = Brush(CanvasColor) };
@@ -113,7 +112,15 @@ internal sealed partial class MainWindow : Window
         ShowHome();
         frame.Loaded += async (_, _) =>
         {
-            if (!string.IsNullOrWhiteSpace(initialPath)) await OpenAsync(initialPath);
+            if (restoredTabs is not null)
+            {
+                foreach (var path in restoredTabs.Where(Directory.Exists)) await OpenAsync(path);
+                var selected = activeTab >= 0 && activeTab < restoredTabs.Length ? restoredTabs[activeTab] : null;
+                if (sessions.Find(s => string.Equals(s.Repository.Root, selected, StringComparison.OrdinalIgnoreCase)) is {} tab)
+                    await ActivateAsync(tab);
+                else ShowHome();
+            }
+            else if (!string.IsNullOrWhiteSpace(initialPath)) await OpenAsync(initialPath);
         };
         Activated += async (_, args) =>
         {

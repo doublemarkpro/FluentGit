@@ -3,6 +3,72 @@ using FluentGit.Core;
 
 internal static class ReleaseAcceptance
 {
+    private sealed class AssetFeed(bool corrupt, bool sidecar, HttpStatusCode? limited = null) : HttpMessageHandler
+    {
+        internal const string Name = "FluentGit-2.0.0-preview.3-win-x64-setup.exe";
+        internal static readonly byte[] Payload = "FluentGit update test"u8.ToArray();
+        private static readonly string Hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Payload));
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            const string download = $"https://github.com/doublemarkpro/FluentGit/releases/download/v2.0.0-preview.3/{Name}";
+            HttpContent content;
+            if (url == download + ".sha256") content = new StringContent($"{Hash}  {Name}\n");
+            else if (url == download) content = new ByteArrayContent(corrupt ? new byte[Payload.Length] : Payload);
+            else if (url == "https://github.com/doublemarkpro/FluentGit/releases.atom" && limited != null)
+                content = new StringContent("""
+                    <feed xmlns="http://www.w3.org/2005/Atom">
+                      <entry><link rel="alternate" href="https://github.com/doublemarkpro/FluentGit/releases/tag/v1.0.0"/></entry>
+                      <entry><link rel="alternate" href="https://github.com/example/foreign/releases/tag/v9.0.0"/></entry>
+                      <entry><link rel="alternate" href="https://github.com/doublemarkpro/FluentGit/releases/tag/v2.0.0-preview.3"/>
+                        <content type="html">Release notes</content></entry>
+                    </feed>
+                    """);
+            else if (url == "https://api.github.com/repos/doublemarkpro/FluentGit/releases?per_page=100&page=1")
+            {
+                if (limited.HasValue) return Task.FromResult(new HttpResponseMessage(limited.Value));
+                var rows = new object[] {
+                    new { tag_name = "v8.0.0", draft = true }, new { tag_name = "nightly" },
+                    new { tag_name = "v2.0.0-preview.3", body = "Release notes", assets = new object[] {
+                        new { name = Name, size = Payload.Length, digest = sidecar ? null : "sha256:" + Hash },
+                        new { name = Name + ".sha256" }, new { name = Name.Replace(".exe",".msi") } } },
+                    new { tag_name = "v1.0.0" } };
+                content = new StringContent(System.Text.Json.JsonSerializer.Serialize(rows));
+            }
+            else throw new Exception("Unexpected release asset URL: " + url);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
+    }
+
+    private static async Task CheckDownloadsAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("fluentgit-download-test-");
+        try
+        {
+            foreach (var (sidecar, limited) in new (bool, HttpStatusCode?)[] {
+                (true, null), (false, null), (true, HttpStatusCode.Forbidden), (true, HttpStatusCode.TooManyRequests) })
+            foreach (bool corrupt in new[] { true, false })
+            {
+                using var client = new HttpClient(new AssetFeed(corrupt, sidecar, limited));
+                var release = await PublishedRelease.LatestAsync(client, "1.2.0", previews: true);
+                if (release is not { CanDownload: true, IsNewer: true, InstallerName: AssetFeed.Name, Notes: "Release notes" })
+                    throw new Exception("Wrong prerelease or setup asset selected");
+                try
+                {
+                    var file = await release.DownloadAsync(client, directory.FullName, null, default);
+                    if (corrupt || !(await File.ReadAllBytesAsync(file)).SequenceEqual(AssetFeed.Payload))
+                        throw new Exception("Incorrect release payload accepted");
+                    File.Delete(file);
+                }
+                catch (InvalidDataException) when (corrupt) { }
+                if (directory.GetFiles().Length != 0) throw new Exception("Update left partial download");
+            }
+        }
+        finally { directory.Delete(); }
+        Console.WriteLine("PASS prerelease selection, 403/429 Atom fallback, setup assets, SHA256 digest and manifest, rejection and cleanup of damaged downloads");
+    }
+
     private sealed class GitHubReply(HttpStatusCode status, string body, Uri? redirect = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -46,6 +112,7 @@ internal static class ReleaseAcceptance
         using var limited = new HttpClient(new GitHubReply(HttpStatusCode.Forbidden, "{}"));
         try { await PublishedRelease.LatestAsync(limited, "1.0.0"); throw new Exception("HTTP error ignored."); }
         catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Forbidden) { }
+        await CheckDownloadsAsync();
         Console.WriteLine("PASS language catalog, preserved user text and GitHub release status/version comparisons");
     }
 }

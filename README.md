@@ -56,13 +56,13 @@ Git LFS 和 Git-flow 使用相应的本地扩展。提交签名使用本机的�
 
 ## Windows x64 安装版
 
-双击 `FluentGit-*-win-x64-setup.msi` 开始安装。看到“FluentGit 已安装”后，保留“启动 FluentGit”并点击“完成”即可打开主窗口。以后可直接从开始菜单打开 FluentGit，在 Windows 的“已安装的应用”中可以卸载。安装包内含 .NET 和 WinUI 运行时，Git 操作使用本机的 Git for Windows。
+双击 `FluentGit-*-win-x64-setup.exe` 打开 NSIS 安装向导。首页可选择安装目录与桌面快捷方式。已有旧版时会显示升级前后的版本号，并沿用已记录的安装位置和快捷方式选项。向导通过 Windows Installer 升级早期 MSI 安装的 FluentGit。完成页可以直接启动应用，在 Windows 的“已安装的应用”中可以卸载。安装包内含 .NET 和 WinUI 运行时，Git 操作使用本机的 Git for Windows。
 
-“文件 → 偏好设置”提供简体中文和 English，应用后重新打开 FluentGit 即可切换。点击“恢复默认设置”后可以检查各项设置，再选择应用或取消。工作区集合和仓库记录独立保存。
+“文件 → 偏好设置”的“常规”页会显示强调色的色块和色值。“字体”页可分别预览界面、文件树和提交差异使用的字体与字号。“高级”页提供更新通道、通知与 Git 命令记录。界面语言支持简体中文和 English。应用语言更改后，FluentGit 会等当前操作结束，自动重启并恢复已打开的仓库标签。点击“恢复默认设置”后可以检查各项设置，再选择应用或取消。
 
-“文件 → 检查更新”会查询 [FluentGit 的 GitHub Releases](https://github.com/doublemarkpro/FluentGit/releases/latest)，并比较当前版本与最新正式版。有更新时可打开对应发布页下载安装包。
+“文件 → 检查更新”会查询 [FluentGit 的 GitHub Releases](https://github.com/doublemarkpro/FluentGit/releases)。稳定版默认只查正式发布，预发布版默认也查预发布。发现新版时，可以在窗口内阅读发布说明、查看安装包大小、下载并查看进度。安装包与 GitHub 发布的 SHA256 一致后，窗口提供“打开安装向导”。缺少可校验的 Windows x64 安装包时，可以打开对应的 GitHub 发布页。
 
-在 Windows 上使用 PowerShell 7.3 或更新版本，从项目根目录运行 `./packaging/Build-Installer.ps1` 可生成 MSI 和同名 SHA256 校验文件，默认输出至 `artifacts`。
+在 Windows 上安装 NSIS 3 后，使用 PowerShell 7.3 或更新版本运行 `./packaging/Build-Installer.ps1`，生成 x64 EXE 和同名 SHA256 校验文件，默认输出至 `artifacts`。便携版 NSIS 可以通过 `-MakeNsis` 指定 makensis.exe 的路径。
 
 ## 构建与验证
 

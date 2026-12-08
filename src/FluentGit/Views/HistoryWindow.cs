@@ -23,8 +23,7 @@ public sealed partial class HistoryView
         var window = new Window { Content = child, Title = $"{commit.ShortHash} · {commit.Subject} — FluentGit" };
         var area = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         window.AppWindow.Resize(new SizeInt32(Math.Min(1060, area.Width), Math.Min(720, area.Height)));
-        var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "FluentGit.ico");
-        if (File.Exists(icon)) window.AppWindow.SetIcon(icon);
+        ApplicationIcon.Attach(window);
         child.RepositoryChanged += (_, _) => { if (_repository == repo) RepositoryChanged?.Invoke(this, EventArgs.Empty); };
         if (BrowseTreeRequested != null)
             child.BrowseTreeRequested += hash => { if (_repository == repo) BrowseTreeRequested?.Invoke(hash); };
@@ -50,7 +49,7 @@ public sealed partial class HistoryView
         _standaloneLayout = enabled;
         page.RowDefinitions[0].Height = enabled ? new GridLength(0) : Auto;
         page.RowDefinitions[1].Height = enabled ? new GridLength(0) : Star(1.05);
-        page.RowSpacing = enabled ? 0 : 12;
+        page.RowSpacing = enabled ? 0 : Chrome.WorkspaceRowSpacing;
         foreach (var part in page.Children.OfType<FrameworkElement>().Where(p => Microsoft.UI.Xaml.Controls.Grid.GetRow(p) < 2))
             part.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         ShowInspector(true);

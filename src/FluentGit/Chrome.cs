@@ -10,6 +10,9 @@ namespace FluentGit;
 
 internal static partial class Chrome
 {
+    internal static Thickness WorkspacePadding => (Thickness)Application.Current.Resources["WorkspacePadding"];
+    internal static double WorkspaceTitleSize => (double)Application.Current.Resources["WorkspaceTitleSize"];
+    internal static double WorkspaceRowSpacing => (double)Application.Current.Resources["WorkspaceRowSpacing"];
     internal const string Ink = "#172A27", Muted = "#526960", Green = "#117560",
         Line = "#D9E3DD", Paper = "#FFFFFF", CanvasColor = "#F4F7F4", Tint = "#DDF0E8";
 
@@ -33,6 +36,7 @@ internal static partial class Chrome
         IsDark = enabled;
         SetAccent(accent);
         foreach (var (key, brush) in Colors) brush.Color = ResolveColor(key);
+        _ = ApplicationIcon.ApplyAsync(accent, onAccent.Color);
     }
     internal static SolidColorBrush Brush(string hex)
     {
@@ -44,20 +48,13 @@ internal static partial class Chrome
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, size);
 
     internal const string BranchGlyph = "git-branch";
+    private static readonly Uri BranchImage = new("ms-appx:///Assets/Branch.svg");
     internal static IconElement Icon(string glyph, double size = 16, string color = Muted)
     {
         if (glyph != BranchGlyph) return new FontIcon { Glyph = glyph, FontSize = size, Foreground = Brush(color),
             FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
-        var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
-        geometry.Children.Add(new RectangleGeometry { Rect = new(2.6, 3, 1.6, 11) });
-        var diagonal = new PathFigure { StartPoint = new(3.4, 10.7), IsClosed = true, IsFilled = true };
-        diagonal.Segments.Add(new LineSegment { Point = new(11.5, 3.5) });
-        diagonal.Segments.Add(new LineSegment { Point = new(12.5, 4.7) });
-        diagonal.Segments.Add(new LineSegment { Point = new(3.4, 13) });
-        var path = new PathGeometry(); path.Figures.Add(diagonal); geometry.Children.Add(path);
-        foreach (var point in new Windows.Foundation.Point[] { new(3.4, 2.5), new(3.4, 14), new(12, 4) })
-            geometry.Children.Add(new EllipseGeometry { Center = point, RadiusX = 2.4, RadiusY = 2.4 });
-        return new PathIcon { Data = geometry, Width = size, Height = size, Foreground = Brush(color) };
+        return new ImageIcon { Source = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource(BranchImage),
+            Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(color) };
     }
 
     internal static StackPanel Row(double spacing = 8) => new() { Orientation = Orientation.Horizontal, Spacing = spacing, VerticalAlignment = VerticalAlignment.Center };
@@ -93,15 +90,15 @@ internal static partial class Chrome
     {
         var canvas = new Canvas { Width = 28, Height = 28 };
         void Segment(double x, double y, double x2, double y2) => canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line
-            { X1 = x, Y1 = y, X2 = x2, Y2 = y2, Stroke = Brush("#F0FBEE"), StrokeThickness = 2.25 });
-        void Node(double x, double y, string color)
+            { X1 = x, Y1 = y, X2 = x2, Y2 = y2, Stroke = onAccent, StrokeThickness = 2.25 });
+        void Node(double x, double y, SolidColorBrush fill)
         {
-            var node = new Ellipse { Width = 5.5, Height = 5.5, Fill = Brush(color) };
+            var node = new Ellipse { Width = 5.5, Height = 5.5, Fill = fill };
             Canvas.SetLeft(node, x - 2.75); Canvas.SetTop(node, y - 2.75); canvas.Children.Add(node);
         }
         Segment(9, 7, 9, 21); Segment(9, 17, 18.5, 10); Segment(18.5, 10, 18.5, 7);
-        Node(9, 7, "#F0FBEE"); Node(9, 21, "#F0FBEE"); Node(18.5, 7, "#B9EE98");
-        return new Border { Width = size, Height = size, Background = Brush("#285F50"), CornerRadius = new(size / 3.6),
+        Node(9, 7, onAccent); Node(9, 21, onAccent); Node(18.5, 7, brandTip);
+        return new Border { Width = size, Height = size, Background = accentFill, CornerRadius = new(size / 3.6),
             Child = new Viewbox { Child = canvas } };
     }
 

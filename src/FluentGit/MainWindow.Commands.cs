@@ -80,8 +80,21 @@ internal sealed partial class MainWindow
         new(L.Text("窗口"), L.Text("放大工作区"), () => SetZoomAsync(Settings.Zoom + 10), Key: VirtualKey.Add, StartsSection: true),
         new(L.Text("窗口"), L.Text("缩小工作区"), () => SetZoomAsync(Settings.Zoom - 10), Key: VirtualKey.Subtract),
         new(L.Text("窗口"), L.Text("还原缩放"), () => SetZoomAsync(100), Key: VirtualKey.Number0),
-        new(L.Text("帮助"), L.Text("关于 FluentGit"), () => NoticeAsync("FluentGit", L.Text("Windows x64 · WinUI 3\nGit 操作使用本机 Git for Windows。\n使用 Ctrl+P 可搜索命令、引用及最近仓库。")))
+        new(L.Text("帮助"), L.Text("关于 FluentGit"), AboutAsync)
     ];
+
+    private Task AboutAsync()
+    {
+        var about = new StackPanel { Spacing = 8 };
+        var brand = Row(10);
+        brand.Children.Add(BrandMark(32)); brand.Children.Add(Label("FluentGit " + AppVersion, 18, Ink, true));
+        about.Children.Add(brand);
+        about.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+            Text = L.Text("Windows x64 · WinUI 3\nGit 操作使用本机 Git for Windows。\n使用 Ctrl+P 可搜索命令、引用及最近仓库。") });
+        var author = new HyperlinkButton { Content = "GitHub · @doublemarkpro", NavigateUri = new Uri("https://github.com/doublemarkpro") };
+        about.Children.Add(author);
+        return NoticeAsync(L.Text("关于 FluentGit"), about);
+    }
 
     private void BuildMenus()
     {

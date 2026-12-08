@@ -30,7 +30,10 @@ public partial class App : Application
         {
             Chrome.InstallAccentResources();
             UiText.Install();
-            window = new MainWindow(Environment.GetCommandLineArgs().Skip(1).FirstOrDefault());
+            string[] arguments = Environment.GetCommandLineArgs()[1..];
+            window = arguments is ["--restore-tabs", var index, .. var paths] && int.TryParse(index, out var selected)
+                ? new MainWindow(null, paths, selected)
+                : new MainWindow(arguments.FirstOrDefault());
             window.Activate();
         }
         catch (Exception e) { LogFailure(e); throw; }

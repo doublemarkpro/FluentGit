@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.1.1-preview.4</Version>
+    <Version>1.1.1-preview.8</Version>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -15,7 +15,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Assets\FluentGit.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Branch.svg" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="TextMateSharp.Grammars" Version="3.0.1" />
     <ProjectReference Include="..\FluentGit.Core\FluentGit.Core.csproj" />
   </ItemGroup>

@@ -49,14 +49,15 @@ internal sealed partial class RepositoryPage : Grid
         Background = Brush(Paper);
         var top = new Grid { Background = Brush(Paper), BorderBrush = Brush(Line), BorderThickness = new(0, 1, 0, 1), Padding = new(10, 2, 8, 2) };
         top.ColumnDefinitions.Add(AutoCol()); top.ColumnDefinitions.Add(StarCol());
-        var identifier = Row(8);
-        var arrow = Icon("\uE76C", 9);
-        arrow.HorizontalAlignment = HorizontalAlignment.Right;
-        arrow.Width = 10; arrow.Height = 10; arrow.CenterPoint = new(5, 5, 0);
+        var identifier = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        identifier.ColumnDefinitions.Add(AutoCol()); identifier.ColumnDefinitions.Add(AutoCol());
+        var arrow = new Microsoft.UI.Xaml.Shapes.Polyline { Points = [new(2, 1), new(5, 4), new(2, 7)],
+            Stroke = Brush(Muted), StrokeThickness = 1.4, Width = 8, Height = 8,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, CenterPoint = new(4, 4, 0) };
         arrow.Rotation = 180;
         if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
             arrow.RotationTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
-        var paneIcon = new Grid { Width = 20, Height = 15, Padding = new(2, 1, 1, 1),
+        var paneIcon = new Grid { Width = 20, Height = 16, Padding = new(2, 1, 1, 1),
             BorderBrush = Brush(Muted), BorderThickness = new(1), CornerRadius = new(2) };
         paneIcon.Children.Add(new Border { Width = 3, HorizontalAlignment = HorizontalAlignment.Left, Background = Brush(Muted) });
         paneIcon.Children.Add(arrow);
@@ -64,8 +65,8 @@ internal sealed partial class RepositoryPage : Grid
             Padding = new(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new(0) };
         // The outlined pane already conveys the state. Keep the checked surface neutral in both themes.
         toggle.Style = (Style)Application.Current.Resources["SidebarToggleStyle"];
-        identifier.Children.Add(toggle);
-        identifier.Children.Add(head);
+        head.TextLineBounds = TextLineBounds.Tight;
+        Place(identifier, toggle); Place(identifier, head, column: 1);
         Place(top, identifier);
         var bar = new CommandBar { Background = Brush(Paper), DefaultLabelPosition = CommandBarDefaultLabelPosition.Right, IsDynamicOverflowEnabled = true };
         void Command(AppBarButton button, string title, string glyph, Func<Task> action)

@@ -36,6 +36,7 @@ public sealed partial class ChangesView : UserControl
     public ChangesView()
     {
         InitializeComponent();
+        UiText.BindHeaderHeight(HeadingRow);
         _ready = true;
         Preview.SelectionMode = ListViewSelectionMode.Extended;
         UnstagedList.SelectionMode = StagedList.SelectionMode = ListViewSelectionMode.Extended;

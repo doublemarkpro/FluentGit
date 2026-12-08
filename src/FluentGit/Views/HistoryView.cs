@@ -25,15 +25,15 @@ public sealed partial class HistoryView : UserControl
     private CancellationToken _outerToken;
     private CancellationTokenSource? _query, _detailRead, _fileRead;
     private readonly List<GitCommit> _matches = [];
-    private readonly TextBox _search = new() { PlaceholderText = L.Text("搜索说明、作者、路径或哈希"), MinWidth = 130, Width = 230, Height = 34 };
+    private readonly TextBox _search = new() { PlaceholderText = L.Text("搜索说明、作者、路径或哈希"), MinWidth = 100, Width = 230, MinHeight = 32 };
     private readonly ListView _history = List(HistoryTemplate());
     private readonly TextBlock _scope = Text("", 12, foreground: Muted);
     private readonly TextBlock _count = Text("", 12, foreground: Muted);
     private readonly TextBlock _empty = Text(L.Text("尚无提交"), 14, foreground: Muted);
     private readonly Button _more = new() { Content = L.Text("加载更多"), Padding = new Thickness(8, 1, 8, 1), MinHeight = 24 };
     private readonly Button _back = Icon("\uE72B", L.Text("返回分支历史"));
-    private readonly TextBlock _title = Text(L.Text("提交历史"), 26, true);
-    private readonly Border _graphColumn = new() { Child = Chrome.Icon(Chrome.BranchGlyph, 14), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+    private readonly TextBlock _title = Text(L.Text("提交历史"), Chrome.WorkspaceTitleSize, true);
+    private readonly Border _graphColumn = new() { Child = Chrome.Icon(Chrome.BranchGlyph, 14, Chrome.Green), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
     private readonly TextBlock _authorColumn = Text(L.Text("作者"), 11, true, Muted);
     private readonly TextBlock _dateColumn = Text(L.Text("日期"), 11, true, Muted);
     private int _readCount;
@@ -43,16 +43,17 @@ public sealed partial class HistoryView : UserControl
 
     public HistoryView()
     {
-        var page = new Grid { Padding = new Thickness(20, 16, 20, 16), RowSpacing = 12 };
+        var page = new Grid { Padding = Chrome.WorkspacePadding, RowSpacing = Chrome.WorkspaceRowSpacing };
         Rows(page, Auto, Star(1.05));
         page.RowDefinitions.Add(_detailsRow);
         var heading = Grid(Auto, Star(), Auto, Auto);
+        UiText.BindHeaderHeight(heading);
         _back.Visibility = Visibility.Collapsed;
         _back.Click += async (_, _) => { _fileScope = _fileRevision = _jumpLabel = null; _directoryScope = false; await QueryAsync(reset: true); };
         Put(heading, _back);
-        var titles = new StackPanel { Spacing = 1 };
-        titles.Children.Add(_title);
-        titles.Children.Add(_scope);
+        var titles = Grid(Auto, Star());
+        titles.ColumnSpacing = 9; titles.Margin = new(0, 0, 8, 0);
+        Put(titles, _title); Put(titles, _scope, col: 1);
         Put(heading, titles, col: 1);
         _search.VerticalAlignment = VerticalAlignment.Center;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_search, L.Text("搜索提交"));
@@ -126,7 +127,7 @@ public sealed partial class HistoryView : UserControl
         SizeChanged += (_, e) =>
         {
             if (e.NewSize.Width <= 0) return;
-            _search.Width = e.NewSize.Width < 600 ? 160 : 230;
+            _search.Width = e.NewSize.Width < 400 ? 108 : e.NewSize.Width < 600 ? 160 : 230;
             var author = e.NewSize.Width > 630;
             var date = e.NewSize.Width > 470;
             if (_showAuthor == author && _showDate == date) return;
@@ -181,7 +182,10 @@ public sealed partial class HistoryView : UserControl
         _more.Visibility = Visibility.Collapsed;
         _count.Text = L.Text("正在读取…");
         _title.Text = _fileScope is null ? L.Text("提交历史") : _directoryScope ? L.Text("目录历史") : L.Text("文件历史");
-        _scope.Text = _fileScope ?? _jumpLabel ?? (_activeBranchOnly ? L.Text("当前分支") : _revision ?? L.Text("全部引用"));
+        _scope.Text = _fileScope ?? _jumpLabel ?? (_activeBranchOnly ? L.Text("当前分支") : _revision ?? "");
+        _scope.Visibility = _scope.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ToolTipService.SetToolTip(_scope, _scope.Text);
+        ToolTipService.SetToolTip(_title, _scope.Text.Length == 0 ? L.Text("全部引用") : null);
         _back.Visibility = _fileScope is null && _jumpLabel is null ? Visibility.Collapsed : Visibility.Visible;
         var term = _search.Text.Trim();
         var target = keepExtent ? Math.Max(PageSize, previousCount) : _matches.Count + PageSize;
