@@ -210,17 +210,30 @@ internal sealed partial class RepositoryPage : Grid
         sidebarSelections.Clear();
         selectedLink = null;
         bool Matches(string value) => value.Contains(refFilter.Text.Trim(),StringComparison.OrdinalIgnoreCase);
+        static TextBlock SidebarLabel(string text, double size, string color, bool bold = false)
+        {
+            var label = Label(text, size, color, bold);
+            label.TextLineBounds = TextLineBounds.Tight;
+            return label;
+        }
+        static IconElement SidebarIcon(string glyph, double size)
+        {
+            var icon = Icon(glyph, size);
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            return icon;
+        }
         void Add(string title, string glyph, Func<Task> action, (string View, string? Reference)? destination = null, string? hint = null,
             string? badge = null, MenuFlyout? menu = null)
         {
-            var row = new Grid { ColumnSpacing = 9 };
-            row.ColumnDefinitions.Add(AutoCol()); row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol());
-            var icon = Icon(glyph, 14);
-            var label = Label(title, 13);
+            var row = new Grid { ColumnSpacing = 9, VerticalAlignment = VerticalAlignment.Center };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol());
+            var icon = SidebarIcon(glyph, 14);
+            var label = SidebarLabel(title, 13, Ink);
             Place(row, icon); Place(row, label, column: 1);
-            if (!string.IsNullOrEmpty(badge)) Place(row, Label(badge, 11, Muted, true), column: 2);
+            if (!string.IsNullOrEmpty(badge)) Place(row, SidebarLabel(badge, 11, Muted, true), column: 2);
             var button = new Button { Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Background = Brush(CanvasColor), BorderThickness = new(0), CornerRadius = new(6), Padding = new(10, 6, 10, 6) };
+                VerticalContentAlignment = VerticalAlignment.Center, Background = Brush(CanvasColor), BorderThickness = new(0), CornerRadius = new(6), Padding = new(10, 6, 10, 6) };
             if (destination is { } key)
                 sidebarSelections[key] = selected =>
                 {
@@ -244,9 +257,12 @@ internal sealed partial class RepositoryPage : Grid
         bool Section(string name, int? count = null)
         {
             var button = new Button { BorderThickness = new(0), Background = Brush(CanvasColor), HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new(7, 5, 8, 4), Margin = new(0, 6, 0, 0) };
-            var row = Row(7); row.Children.Add(Icon(folded.Contains(name) ? "\uE76C" : "\uE70D", 9));
-            row.Children.Add(Label(L.Text(name), 12, Muted, true)); if (count.HasValue) row.Children.Add(Label(count.ToString()!, 11, Muted));
+                HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center, Padding = new(7, 5, 8, 5), Margin = new(0, 6, 0, 0) };
+            var row = Row(7);
+            var chevron = SidebarIcon(folded.Contains(name) ? "\uE76C" : "\uE70D", 9);
+            chevron.Margin = new(0, 0, 0, 2);
+            row.Children.Add(chevron);
+            row.Children.Add(SidebarLabel(L.Text(name), 12, Muted, true)); if (count.HasValue) row.Children.Add(SidebarLabel(count.ToString()!, 11, Muted));
             button.Content = row; button.Click += (_, _) => { if (!folded.Remove(name)) folded.Add(name); SaveSidebar(); BuildSidebar(); };
             Chrome.Name(button, L.Text(name));
             links.Children.Add(button); return refFilter.Text.Trim().Length > 0 || !folded.Contains(name);

@@ -48,13 +48,16 @@ internal static partial class Chrome
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, size);
 
     internal const string BranchGlyph = "git-branch";
-    private static readonly Uri BranchImage = new("ms-appx:///Assets/Branch.svg");
     internal static IconElement Icon(string glyph, double size = 16, string color = Muted)
     {
         if (glyph != BranchGlyph) return new FontIcon { Glyph = glyph, FontSize = size, Foreground = Brush(color),
             FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
-        return new ImageIcon { Source = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource(BranchImage),
-            Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(color) };
+        var template = (DataTemplate)Application.Current.Resources["BranchIcon"];
+        var icon = (PathIcon)template.LoadContent();
+        icon.Data.Transform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 };
+        icon.Width = icon.Height = size;
+        icon.Foreground = Brush(color);
+        return icon;
     }
 
     internal static StackPanel Row(double spacing = 8) => new() { Orientation = Orientation.Horizontal, Spacing = spacing, VerticalAlignment = VerticalAlignment.Center };

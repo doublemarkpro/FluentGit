@@ -17,6 +17,7 @@ public sealed record PublishedRelease(string Tag, bool IsNewer, Uri Page)
     private string? Digest { get; init; }
     private bool HasChecksum { get; init; }
     public bool CanDownload => InstallerName != null && (Digest != null || HasChecksum);
+    public string GetDisplayNotes() => ReleaseNotes.ToPlainText(Notes, NotesAreHtml);
 
     public static async Task<PublishedRelease?> LatestAsync(HttpClient client, string installed, CancellationToken cancellationToken = default, bool previews = false)
     {

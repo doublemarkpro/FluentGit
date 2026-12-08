@@ -78,8 +78,9 @@ internal sealed partial class MainWindow
                         dialog.Title = L.Format($"发现新版本 {release.Tag}");
                         statusText.Text = L.Format($"可用版本：{release.Tag}");
                         if (release.InstallerSize > 0) statusText.Text += $"   ·   Windows x64   ·   {release.InstallerSize / 1048576d:0.0} MiB";
-                        notes.Text = release.NotesAreHtml ? Windows.Data.Html.HtmlUtilities.ConvertToText(release.Notes).Trim()
-                            : Markdig.Markdown.ToPlainText(release.Notes).Trim();
+                        var displayNotes = await Task.Run(release.GetDisplayNotes, timeout.Token);
+                        if (cancellation.IsCancellationRequested) return;
+                        notes.Text = displayNotes;
                         details.Visibility = notes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                         releaseLink.NavigateUri = release.Page; releaseLink.Visibility = Visibility.Visible;
                         dialog.PrimaryButtonText = release.CanDownload ? L.Text("下载安装包") : "";

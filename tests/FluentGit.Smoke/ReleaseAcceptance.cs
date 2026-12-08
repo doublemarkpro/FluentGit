@@ -22,7 +22,7 @@ internal static class ReleaseAcceptance
                       <entry><link rel="alternate" href="https://github.com/doublemarkpro/FluentGit/releases/tag/v1.0.0"/></entry>
                       <entry><link rel="alternate" href="https://github.com/example/foreign/releases/tag/v9.0.0"/></entry>
                       <entry><link rel="alternate" href="https://github.com/doublemarkpro/FluentGit/releases/tag/v2.0.0-preview.3"/>
-                        <content type="html">Release notes</content></entry>
+                        <content type="html"><![CDATA[<p>Release &amp; notes</p><ul><li>修复 <code>diff</code></li><li>更新</li></ul><style>.hidden{}</style>]]></content></entry>
                     </feed>
                     """);
             else if (url == "https://api.github.com/repos/doublemarkpro/FluentGit/releases?per_page=100&page=1")
@@ -30,7 +30,7 @@ internal static class ReleaseAcceptance
                 if (limited.HasValue) return Task.FromResult(new HttpResponseMessage(limited.Value));
                 var rows = new object[] {
                     new { tag_name = "v8.0.0", draft = true }, new { tag_name = "nightly" },
-                    new { tag_name = "v2.0.0-preview.3", body = "Release notes", assets = new object[] {
+                    new { tag_name = "v2.0.0-preview.3", body = "**Release notes**", assets = new object[] {
                         new { name = Name, size = Payload.Length, digest = sidecar ? null : "sha256:" + Hash },
                         new { name = Name + ".sha256" }, new { name = Name.Replace(".exe",".msi") } } },
                     new { tag_name = "v1.0.0" } };
@@ -52,8 +52,11 @@ internal static class ReleaseAcceptance
             {
                 using var client = new HttpClient(new AssetFeed(corrupt, sidecar, limited));
                 var release = await PublishedRelease.LatestAsync(client, "1.2.0", previews: true);
-                if (release is not { CanDownload: true, IsNewer: true, InstallerName: AssetFeed.Name, Notes: "Release notes" })
+                if (release is not { CanDownload: true, IsNewer: true, InstallerName: AssetFeed.Name })
                     throw new Exception("Wrong prerelease or setup asset selected");
+                var expectedNotes = limited.HasValue ? "Release & notes\n• 修复 diff\n• 更新" : "Release notes";
+                if (release.GetDisplayNotes().ReplaceLineEndings("\n") != expectedNotes)
+                    throw new Exception("Update dialog did not receive readable release notes");
                 try
                 {
                     var file = await release.DownloadAsync(client, directory.FullName, null, default);

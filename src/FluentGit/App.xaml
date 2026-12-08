@@ -11,6 +11,12 @@
             <Thickness x:Key="WorkspacePadding">16,6,16,12</Thickness>
             <x:Double x:Key="WorkspaceTitleSize">18</x:Double>
             <x:Double x:Key="WorkspaceRowSpacing">7</x:Double>
+            <DataTemplate x:Key="BranchIcon">
+                <PathIcon VerticalAlignment="Center" Data="F1 M4,4 H6 V16 H4 Z M4,12 C4,7 14,10 14,4 H16 C16,12 6,9.5 6,12 Z
+                    M5,1.6 A2.4,2.4 0 1 1 5,6.4 A2.4,2.4 0 1 1 5,1.6 Z
+                    M5,13.6 A2.4,2.4 0 1 1 5,18.4 A2.4,2.4 0 1 1 5,13.6 Z
+                    M15,1.6 A2.4,2.4 0 1 1 15,6.4 A2.4,2.4 0 1 1 15,1.6 Z"/>
+            </DataTemplate>
             <Style x:Key="SidebarToggleStyle" TargetType="ToggleButton">
                 <Setter Property="Template">
                     <Setter.Value>
