@@ -52,7 +52,8 @@ public sealed partial class ChangesView : UserControl
             if (_draftWindow != null) _draftWindow.Closing -= FlushClosingDraft;
             _draftWindow = null;
         };
-        MessageBox.TextChanging += (_, _) => DraftChanged();
+        SubjectBox.TextChanging += (_, _) => DraftChanged();
+        BodyBox.TextChanging += (_, _) => DraftChanged();
         PreviewKeyDown += ChangesKeyDown;
         double? fileFraction = null;
         void ResizeFiles(double width)
@@ -86,10 +87,10 @@ public sealed partial class ChangesView : UserControl
             ChangesDraft? draft = null;
             try { draft = ChangesDraft.Read(repository.Root); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowError(ex); }
-            MessageBox.Text = draft?.Text ?? "";
+            CommitMessage = draft?.Text ?? "";
             AmendBox.IsChecked = draft?.Amend == true;
             _beforeAmend = draft?.BeforeAmend ?? "";
-            _amendSeed = null;
+            _amendSeed = draft?.AmendSeed;
             StagedList.ItemsSource = null;
             UnstagedList.ItemsSource = null;
             ErrorNotice.IsOpen = false;
@@ -121,7 +122,7 @@ public sealed partial class ChangesView : UserControl
         if (!_draftDirty || _repository is null) return;
         try
         {
-            new ChangesDraft(MessageBox.Text, AmendBox.IsChecked == true, _beforeAmend).Save(_repository.Root);
+            new ChangesDraft(CommitMessage, AmendBox.IsChecked == true, _beforeAmend, _amendSeed).Save(_repository.Root);
             _draftDirty = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowError(ex); }
@@ -330,7 +331,7 @@ public sealed partial class ChangesView : UserControl
         RecentMessages.IsEnabled = _snapshot?.HasHead == true;
         var canCommit = AmendBox.IsChecked == true || _snapshot?.Changes.Any(x => x.Staged) == true;
         CommitButton.Content = AmendBox.IsChecked == true ? L.Text("修订提交") : L.Text("提交");
-        CommitButton.IsEnabled = canCommit && !string.IsNullOrWhiteSpace(MessageBox.Text) &&
+        CommitButton.IsEnabled = canCommit && !string.IsNullOrWhiteSpace(SubjectBox.Text) &&
             _snapshot?.Changes.Any(x => x.Conflict) != true &&
             (operation is null or "merge" || (_snapshot?.RebaseEdit == true && AmendBox.IsChecked == true));
         ActionStrip.Visibility = Visible(_selectedFile is not null);
@@ -364,26 +365,58 @@ public sealed partial class ChangesView : UserControl
     private void PreviewSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateActions();
     private void MessageChanged(object sender, TextChangedEventArgs e) => UpdateActions();
 
+    private string CommitMessage
+    {
+        get => BodyBox.Text.Length == 0 ? SubjectBox.Text : SubjectBox.Text + "\n\n" + BodyBox.Text.ReplaceLineEndings("\n");
+        set
+        {
+            var lines = value.ReplaceLineEndings("\n");
+            int end = lines.IndexOf('\n');
+            SubjectBox.Text = end < 0 ? lines : lines[..end];
+            var body = end < 0 ? "" : lines[(end + 1)..];
+            BodyBox.Text = body.StartsWith('\n') ? body[1..] : body;
+        }
+    }
+
+    private void AmendBoxLoaded(object sender, RoutedEventArgs e)
+    {
+        if (VisualTreeHelper.GetChildrenCount(AmendBox) == 0 || VisualTreeHelper.GetChild(AmendBox, 0) is not FrameworkElement root ||
+            root.FindName("NormalRectangle") is not FrameworkElement square ||
+            VisualTreeHelper.GetParent(square) is not Grid glyph) return;
+        // Keep the native check animation, focus and high-contrast visuals while sizing the indicator to the UI font.
+        foreach (var part in new[] { square, glyph })
+            foreach (var dimension in new[] { WidthProperty, HeightProperty })
+                part.SetBinding(dimension, new Microsoft.UI.Xaml.Data.Binding { Source = CodeTypeface.Interface,
+                    Path = new(nameof(CodeTypeface.Size)), Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay });
+    }
+
     private async void AmendChanged(object sender, RoutedEventArgs e)
     {
         if (!_ready || _applyingState || _repository is not { } repo) return;
         if (AmendBox.IsChecked == true)
         {
-            _beforeAmend = MessageBox.Text;
+            _beforeAmend = CommitMessage;
             _amendSeed = null;
-            if (MessageBox.Text.Length == 0)
+            if (CommitMessage.Length == 0)
             {
                 try
                 {
                     var message = await repo.HeadMessageAsync();
-                    if (_repository == repo && AmendBox.IsChecked == true && MessageBox.Text.Length == 0)
-                        MessageBox.Text = _amendSeed = message.TrimEnd('\r', '\n');
+                    if (_repository == repo && AmendBox.IsChecked == true && CommitMessage.Length == 0)
+                    {
+                        CommitMessage = message;
+                        _amendSeed = CommitMessage;
+                    }
                 }
                 catch (Exception ex) { if (_repository == repo) ShowError(ex); }
             }
         }
-        else if (MessageBox.Text == _amendSeed)
-            MessageBox.Text = _beforeAmend;
+        else
+        {
+            if (CommitMessage == _amendSeed) CommitMessage = _beforeAmend;
+            _beforeAmend = "";
+            _amendSeed = null;
+        }
         DraftChanged();
         UpdateActions();
     }
@@ -469,8 +502,8 @@ public sealed partial class ChangesView : UserControl
                 ToolTipService.SetToolTip(item, message);
                 item.Click += (_, _) =>
                 {
-                    MessageBox.Text = message;
-                    MessageBox.Focus(FocusState.Programmatic);
+                    CommitMessage = message;
+                    SubjectBox.Focus(FocusState.Programmatic);
                 };
                 menu.Items.Add(item);
             }
@@ -521,13 +554,14 @@ public sealed partial class ChangesView : UserControl
     {
         if (!CommitButton.IsEnabled || _writing) return;
         var amend = AmendBox.IsChecked == true;
-        var message = MessageBox.Text;
+        var message = CommitMessage;
         await WriteAsync(repo => repo.CommitAsync(message, amend), () =>
         {
             _applyingState = true;
             AmendBox.IsChecked = false;
             _beforeAmend = "";
-            MessageBox.Text = "";
+            _amendSeed = null;
+            CommitMessage = "";
             _applyingState = false;
             _draftDirty = true;
             SaveDraft();

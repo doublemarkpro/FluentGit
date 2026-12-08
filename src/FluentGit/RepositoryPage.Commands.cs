@@ -149,7 +149,7 @@ internal sealed partial class RepositoryPage
     }
     private async Task PathHistoryAsync(string rev, string path, bool directory)
     {
-        view = "history"; revision = rev; BuildSidebar(); panel.Content = history; await history.LoadPathAsync(Repository, rev, path, directory);
+        view = "history"; revision = rev; UpdateSidebarSelection(); panel.Content = history; await history.LoadPathAsync(Repository, rev, path, directory);
     }
     internal IEnumerable<(string Text, Func<Task> Run)> ReferenceCommands()
     {

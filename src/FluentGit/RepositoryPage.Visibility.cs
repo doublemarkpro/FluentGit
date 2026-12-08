@@ -29,7 +29,7 @@ internal sealed partial class RepositoryPage
             if (view != "history") return;
             if (visible && (revision == fullRef || fullRef.EndsWith('/') && revision?.StartsWith(fullRef, StringComparison.Ordinal) == true))
                 revision = null;
-            BuildSidebar();
+            UpdateSidebarSelection();
             await LoadViewAsync();
         });
     }

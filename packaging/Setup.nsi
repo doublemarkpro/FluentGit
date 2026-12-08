@@ -144,6 +144,36 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+; A single-line EDIT paints its line at the top of the client area. Fit its
+; native frame to the dialog font and center that frame on the browse-button row.
+Function SizeFolderEdit
+  System::Alloc 16
+  Pop $3
+  SendMessage $FolderEdit ${WM_GETFONT} 0 0 $0
+  System::Call 'user32::GetDC(p $FolderEdit) p.r1'
+  System::Call 'gdi32::SelectObject(p r1,p r0) p.r2'
+  System::Call 'gdi32::GetTextExtentPoint32W(p r1,w "Mg",i 2,p r3) i.r0'
+  System::Call 'gdi32::SelectObject(p r1,p r2)'
+  System::Call 'user32::ReleaseDC(p $FolderEdit,p r1)'
+  ${If} $0 != 0
+    System::Call '*$3(i,i.r4)'
+    System::Call 'user32::GetClientRect(p $FolderEdit,p r3)'
+    System::Call '*$3(i,i,i,i.r5)'
+    IntOp $5 $5 - $4
+    System::Call 'user32::GetWindowRect(p $FolderEdit,p r3)'
+    System::Call 'user32::GetParent(p $FolderEdit) p.r1'
+    System::Call 'user32::MapWindowPoints(p 0,p r1,p r3,i 2)'
+    System::Call '*$3(i.r0,i.r1,i.r2,i.r4)'
+    IntOp $2 $2 - $0
+    IntOp $4 $4 - $1
+    IntOp $4 $4 - $5
+    IntOp $5 $5 / 2
+    IntOp $1 $1 + $5
+    System::Call 'user32::SetWindowPos(p $FolderEdit,p 0,i r0,i r1,i r2,i r4,i 0x14)'
+  ${EndIf}
+  System::Free $3
+FunctionEnd
+
 Function Options
   nsDialogs::Create 1018
   Pop $0
@@ -161,6 +191,7 @@ Function Options
   Pop $0
   ${NSD_CreateDirRequest} 0 32u 76% 15u "$INSTDIR"
   Pop $FolderEdit
+  Call SizeFolderEdit
   ${NSD_CreateBrowseButton} 78% 32u 22% 15u "$(Browse)"
   Pop $0
   ${NSD_OnClick} $0 ChooseFolder

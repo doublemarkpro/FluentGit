@@ -883,6 +883,8 @@
   "没有已暂存的文件": "No staged files",
   "最近说明": "Recent messages",
   "简述本次更改…": "Summarize your changes…",
+  "提交主题（必填）": "Commit subject (required)",
+  "详细说明（可选）": "Description (optional)",
   "修订上次提交": "Amend last commit",
   "提交已暂存的更改 (Ctrl+Enter)": "Commit staged changes (Ctrl+Enter)",
   "差异布局": "Diff layout",

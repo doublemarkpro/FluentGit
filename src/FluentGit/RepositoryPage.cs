@@ -11,6 +11,8 @@ internal sealed partial class RepositoryPage : Grid
 {
     private readonly MainWindow window;
     private readonly StackPanel links = new() { Spacing = 3, Padding = new(10, 9, 10, 15) };
+    private readonly Dictionary<(string View, string? Reference), Action<bool>> sidebarSelections = [];
+    private (string View, string? Reference)? selectedLink;
     private readonly ContentControl panel = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly HistoryView history = new();
     private readonly ChangesView changes = new();
@@ -171,7 +173,7 @@ internal sealed partial class RepositoryPage : Grid
     }
     private Task NavigateAsync(string target, string? reference = null) => window.RunAsync(L.Text("加载视图"), async () =>
     {
-        view = target; revision = reference; BuildSidebar(); await LoadViewAsync();
+        view = target; revision = reference; UpdateSidebarSelection(); await LoadViewAsync();
     }, showProgress: true);
     private async Task LoadViewAsync()
     {
@@ -192,20 +194,41 @@ internal sealed partial class RepositoryPage : Grid
         }
     }
 
+    private void UpdateSidebarSelection()
+    {
+        var next = (view, view == "history" ? revision : null);
+        if (selectedLink == next) return;
+        if (selectedLink is { } prior && sidebarSelections.TryGetValue(prior, out var clear)) clear(false);
+        if (sidebarSelections.TryGetValue(next, out var select)) select(true);
+        selectedLink = next;
+    }
+
     private void BuildSidebar()
     {
         if (snapshot is not { } state) return;
         links.Children.Clear();
+        sidebarSelections.Clear();
+        selectedLink = null;
         bool Matches(string value) => value.Contains(refFilter.Text.Trim(),StringComparison.OrdinalIgnoreCase);
-        void Add(string title, string glyph, Func<Task> action, bool selected = false, string? hint = null,
+        void Add(string title, string glyph, Func<Task> action, (string View, string? Reference)? destination = null, string? hint = null,
             string? badge = null, MenuFlyout? menu = null)
         {
             var row = new Grid { ColumnSpacing = 9 };
             row.ColumnDefinitions.Add(AutoCol()); row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol());
-            Place(row, Icon(glyph, 14, selected ? Green : Muted)); Place(row, Label(title, 13, selected ? Green : Ink, selected), column: 1);
+            var icon = Icon(glyph, 14);
+            var label = Label(title, 13);
+            Place(row, icon); Place(row, label, column: 1);
             if (!string.IsNullOrEmpty(badge)) Place(row, Label(badge, 11, Muted, true), column: 2);
             var button = new Button { Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Background = Brush(selected ? Tint : CanvasColor), BorderThickness = new(0), CornerRadius = new(6), Padding = new(10, 6, 10, 6) };
+                Background = Brush(CanvasColor), BorderThickness = new(0), CornerRadius = new(6), Padding = new(10, 6, 10, 6) };
+            if (destination is { } key)
+                sidebarSelections[key] = selected =>
+                {
+                    icon.Foreground = Brush(selected ? Green : Muted);
+                    label.Foreground = Brush(selected ? Green : Ink);
+                    label.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                    button.Background = Brush(selected ? Tint : CanvasColor);
+                };
             Chrome.Name(button, title); ToolTipService.SetToolTip(button, hint ?? title); button.Click += async (_, _) => await action();
             if (menu is not null)
             {
@@ -254,13 +277,15 @@ internal sealed partial class RepositoryPage : Grid
                     hint: module.Path, badge: module.Initialized ? null : L.Text("待初始化"), menu: PathMenu(module.Path));
         if (Section("工作区"))
         {
-            Add(L.Text("提交历史"), "\uE81C", () => NavigateAsync("history"), view == "history" && revision is null);
-            if (!Repository.IsBare) Add(L.Text("本地更改"), "\uE70F", () => NavigateAsync("changes"), view == "changes", badge: state.Changes.Count.ToString());
-            Add(L.Text("文件树"), "\uE8B7", () => NavigateAsync("files"), view == "files");
-            Add(L.Text("引用日志"), "\uE823", () => NavigateAsync("reflog"), view == "reflog");
-            Add(L.Text("仓库概览"), "\uE9F9", () => NavigateAsync("summary"), view == "summary");
-            Add(L.Text("子模块与扩展"), "\uE912", () => NavigateAsync("tools"), view == "tools");
-            Add(L.Text("拉取请求"), BranchGlyph, () => NavigateAsync("requests"), view == "requests");
+            void Page(string title, string glyph, string target, string? badge = null) =>
+                Add(L.Text(title), glyph, () => NavigateAsync(target), (target, null), badge: badge);
+            Page("提交历史", "\uE81C", "history");
+            if (!Repository.IsBare) Page("本地更改", "\uE70F", "changes", state.Changes.Count.ToString());
+            Page("文件树", "\uE8B7", "files");
+            Page("引用日志", "\uE823", "reflog");
+            Page("仓库概览", "\uE9F9", "summary");
+            Page("子模块与扩展", "\uE912", "tools");
+            Page("拉取请求", BranchGlyph, "requests");
         }
         var local = state.Branches.Where(b => !b.Remote).ToList();
         if (Section("本地分支", local.Count))
@@ -268,7 +293,7 @@ internal sealed partial class RepositoryPage : Grid
             foreach (var b in local.Where(b => Matches(b.Name)))
             {
                 string r = "refs/heads/" + b.Name;
-                Add(b.Name, BranchGlyph, () => NavigateAsync("history", r), view == "history" && revision == r,
+                Add(b.Name, BranchGlyph, () => NavigateAsync("history", r), ("history", r),
                     hint: b.UpstreamGone ? L.Text("上游引用已消失") : b.Upstream, badge: b.UpstreamGone ? "⚠" : b.Current ? "HEAD" : worktrees.Any(t => !t.Current && t.Branch == b.Name) ? L.Text("工作树") : null, menu: BranchMenu(b));
             }
         }
@@ -286,7 +311,7 @@ internal sealed partial class RepositoryPage : Grid
                 foreach (var b in state.Branches.Where(b => b.Remote && b.Name.StartsWith(remote + "/", StringComparison.Ordinal) && Matches(b.Name)))
                 {
                     string r = "refs/remotes/" + b.Name;
-                    Add(b.Name[(remote.Length + 1)..], BranchGlyph, () => NavigateAsync("history", r), view == "history" && revision == r, b.Name, menu: BranchMenu(b));
+                    Add(b.Name[(remote.Length + 1)..], BranchGlyph, () => NavigateAsync("history", r), ("history", r), b.Name, menu: BranchMenu(b));
                 }
             }
             Add(L.Text("添加远程…"), "\uE710", AddRemoteAsync);
@@ -300,7 +325,7 @@ internal sealed partial class RepositoryPage : Grid
                 menu.Items.Add(Item(L.Text("与 HEAD 比较…"), () => CompareAsync(r)));
                 if (!Repository.IsBare) menu.Items.Add(Item(L.Text("检出此版本"), () => ConfirmWriteAsync(L.Text("检出此版本"), tag + L.Text("（分离 HEAD）"), () => Repository.CheckoutAsync(r))));
                 menu.Items.Add(Item(L.Text("删除标签"), () => ConfirmWriteAsync(L.Text("删除标签"), tag, () => Repository.DeleteTagAsync(tag))));
-                Add(tag, "\uE8EC", () => NavigateAsync("history", r), view == "history" && revision == r, menu: menu);
+                Add(tag, "\uE8EC", () => NavigateAsync("history", r), ("history", r), menu: menu);
             }
             if (state.HasHead) Add(L.Text("新建标签…"), "\uE710", NewTagAsync);
         }
@@ -316,8 +341,9 @@ internal sealed partial class RepositoryPage : Grid
                     menu.Items.Add(Item(L.Text("应用并弹出"), () => ConfirmWriteAsync(L.Text("应用并弹出"), stashEntry.Message, () => Repository.ApplyStashAsync(stashEntry.Name, true))));
                 }
                 menu.Items.Add(Item(L.Text("删除储藏"), () => ConfirmWriteAsync(L.Text("删除储藏"), stashEntry.Message, () => Repository.DropStashAsync(stashEntry.Name))));
-                Add(stashEntry.Message, "\uE7B8", () => NavigateAsync("history", stashEntry.Name), revision == stashEntry.Name, stashEntry.Name + " " + stashEntry.Message, menu: menu);
+                Add(stashEntry.Message, "\uE7B8", () => NavigateAsync("history", stashEntry.Name), ("history", stashEntry.Name), stashEntry.Name + " " + stashEntry.Message, menu: menu);
             }
+        UpdateSidebarSelection();
     }
     private static string FullRef(GitBranch b) => (b.Remote ? "refs/remotes/" : "refs/heads/") + b.Name;
     private void SaveSidebar()

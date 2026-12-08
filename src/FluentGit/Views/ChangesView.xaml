@@ -136,11 +136,16 @@
                             <TextBlock ui:UiText.BaseSize="14" Text="{ui:Translate Key='提交说明'}" Style="{StaticResource Heading}"/>
                             <Button x:Name="RecentMessages" HorizontalAlignment="Right" Content="{ui:Translate Key='最近说明'}" Padding="7,2" MinHeight="24" ui:UiText.BaseSize="12" Click="RecentMessagesClicked"/>
                         </Grid>
-                        <TextBox x:Name="MessageBox" PlaceholderText="{ui:Translate Key='简述本次更改…'}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="115" MinHeight="58" TextChanged="MessageChanged" KeyDown="MessageKeyDown" AutomationProperties.Name="{ui:Translate Key='提交说明'}"/>
-                        <Grid>
+                        <TextBox x:Name="SubjectBox" PlaceholderText="{ui:Translate Key='提交主题（必填）'}" AutomationProperties.Name="{ui:Translate Key='提交主题（必填）'}"
+                                 TextChanged="MessageChanged" PreviewKeyDown="MessageKeyDown"/>
+                        <TextBox x:Name="BodyBox" PlaceholderText="{ui:Translate Key='详细说明（可选）'}" AutomationProperties.Name="{ui:Translate Key='详细说明（可选）'}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="100" TextChanged="MessageChanged" PreviewKeyDown="MessageKeyDown"/>
+                        <Grid ColumnSpacing="6">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <CheckBox x:Name="AmendBox" Content="{ui:Translate Key='修订上次提交'}" ui:UiText.BaseSize="12" MinWidth="0" Checked="AmendChanged" Unchecked="AmendChanged"/>
-                            <Button x:Name="CommitButton" Grid.Column="1" Content="{ui:Translate Key='提交'}" Style="{StaticResource AccentButtonStyle}" Click="CommitClicked" ToolTipService.ToolTip="{ui:Translate Key='提交已暂存的更改 (Ctrl+Enter)'}"/>
+                            <CheckBox x:Name="AmendBox" Content="{ui:Translate Key='修订上次提交'}" ui:UiText.BaseSize="13" MinWidth="0" MinHeight="24" Padding="6,0,0,0"
+                                      VerticalAlignment="Stretch" VerticalContentAlignment="Center" Loaded="AmendBoxLoaded" Checked="AmendChanged" Unchecked="AmendChanged"/>
+                            <Button x:Name="CommitButton" Grid.Column="1" Content="{ui:Translate Key='提交'}" Style="{StaticResource AccentButtonStyle}" ui:UiText.BaseSize="13"
+                                    MinWidth="0" MinHeight="24" Padding="10,2" VerticalAlignment="Center" VerticalContentAlignment="Center" Click="CommitClicked" ToolTipService.ToolTip="{ui:Translate Key='提交已暂存的更改 (Ctrl+Enter)'}"/>
                         </Grid>
                     </StackPanel>
                 </Border>

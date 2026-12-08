@@ -45,7 +45,9 @@ public sealed partial class HistoryView
         Put(top, actions, col: 2);
         Put(_inspector, top);
 
-        var body = Grid(Star(0.30), Star(0.70));
+        var body = Grid(Star(0.30), Auto, Star(0.70));
+        var filesColumn = body.ColumnDefinitions[0];
+        var diffColumn = body.ColumnDefinitions[2];
         var left = new Grid();
         Rows(left, new GridLength(36), Star());
         _filesLabel.Margin = new Thickness(10, 0, 2, 0);
@@ -60,7 +62,23 @@ public sealed partial class HistoryView
             e.Handled = true;
         };
         Put(left, _files, row: 1);
-        Put(body, new Border { Child = left, BorderBrush = Stroke, BorderThickness = new Thickness(0, 0, 1, 0) });
+        Put(body, left);
+        var divider = new PaneDivider(body, true, L.Text("调整文件列表与差异宽度"), () => filesColumn.ActualWidth, width =>
+        {
+            double available = filesColumn.ActualWidth + diffColumn.ActualWidth;
+            if (available <= 0) return;
+            double fraction = Math.Clamp(width, filesColumn.MinWidth, Math.Max(filesColumn.MinWidth, available - diffColumn.MinWidth)) / available;
+            filesColumn.Width = Star(fraction);
+            diffColumn.Width = Star(1 - fraction);
+        });
+        body.SizeChanged += (_, e) =>
+        {
+            double available = Math.Max(0, e.NewSize.Width - divider.Width);
+            filesColumn.MinWidth = Math.Min(140, available * .30);
+            diffColumn.MinWidth = Math.Min(190, available * .50);
+        };
+        Put(body, new Border { Width = 1, Background = Stroke, HorizontalAlignment = HorizontalAlignment.Center }, col: 1);
+        Put(body, divider, col: 1);
 
         var right = new Grid();
         Rows(right, new GridLength(36), Star());
@@ -94,7 +112,7 @@ public sealed partial class HistoryView
         _diffEmpty.Margin = new Thickness(12);
         Put(_preview, _diffEmpty);
         Put(right, _preview, row: 1);
-        Put(body, right, col: 1);
+        Put(body, right, col: 2);
         Put(_inspector, new Border { Child = body, BorderBrush = Stroke, BorderThickness = new Thickness(0, 1, 0, 0) }, row: 1);
         Put(outer, _inspector);
         _inspectEmpty.HorizontalAlignment = HorizontalAlignment.Center;

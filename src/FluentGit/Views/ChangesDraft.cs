@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace FluentGit.Views;
 
-internal sealed record ChangesDraft(string Text, bool Amend, string BeforeAmend)
+internal sealed record ChangesDraft(string Text, bool Amend, string BeforeAmend, string? AmendSeed = null)
 {
     private static string FilePath(string root)
     {
