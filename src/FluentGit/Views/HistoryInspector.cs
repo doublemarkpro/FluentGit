@@ -10,14 +10,14 @@ public sealed partial class HistoryView
 {
     private readonly TextBlock _subject = Text("", 15, true);
     private readonly TextBlock _byline = Text("", 12, foreground: Muted);
-    private readonly TextBlock _fileTitle = Text("文件差异", 12, true, Muted);
-    private readonly TextBlock _filesLabel = Text("更改文件", 12, true, Muted);
-    private readonly TextBlock _inspectEmpty = Text("选择一条提交以查看详情", 14, foreground: Muted);
+    private readonly TextBlock _fileTitle = Text(L.Text("文件差异"), 12, true, Muted);
+    private readonly TextBlock _filesLabel = Text(L.Text("更改文件"), 12, true, Muted);
+    private readonly TextBlock _inspectEmpty = Text(L.Text("选择一条提交以查看详情"), 14, foreground: Muted);
     private readonly TextBlock _diffEmpty = Text("", 13, foreground: Muted);
     private readonly ListView _files = List(FileTemplate());
     private readonly ListView _diff = List(DiffTemplate(false));
-    private readonly Button _fileMenu = Icon("\uE712", "文件操作");
-    private readonly Button _layout = Icon("\uE8A9", "切换统一或并排差异");
+    private readonly Button _fileMenu = Icon("\uE712", L.Text("文件操作"));
+    private readonly Button _layout = Icon("\uE8A9", L.Text("切换统一或并排差异"));
     private readonly Grid _inspector = new();
     private readonly Grid _preview = new();
     private bool _split, _blame;
@@ -37,10 +37,10 @@ public sealed partial class HistoryView
         caption.Children.Add(_subject);
         caption.Children.Add(_byline);
         Put(top, caption);
-        var info = Icon("\uE946", "完整提交信息");
+        var info = Icon("\uE946", L.Text("完整提交信息"));
         info.Click += async (_, _) => await CommitInfoAsync();
         Put(top, info, col: 1);
-        var actions = Icon("\uE712", "提交操作");
+        var actions = Icon("\uE712", L.Text("提交操作"));
         actions.Click += (_, _) => CommitMenu()?.ShowAt(actions);
         Put(top, actions, col: 2);
         Put(_inspector, top);
@@ -81,8 +81,8 @@ public sealed partial class HistoryView
             var item = _diff.ItemFromContainer(row);
             if (!_diff.SelectedItems.Contains(item)) { _diff.SelectedItems.Clear(); _diff.SelectedItems.Add(item); }
             var menu = new MenuFlyout();
-            MenuItem(menu, "追踪所选行的历史…", () => TrackDiffLinesAsync(false));
-            MenuItem(menu, "追踪所在区块的历史…", () => TrackDiffLinesAsync(true));
+            MenuItem(menu, L.Text("追踪所选行的历史…"), () => TrackDiffLinesAsync(false));
+            MenuItem(menu, L.Text("追踪所在区块的历史…"), () => TrackDiffLinesAsync(true));
             menu.ShowAt(_diff, new FlyoutShowOptions { Position = e.GetPosition(_diff) });
             e.Handled = true;
         };
@@ -115,8 +115,8 @@ public sealed partial class HistoryView
         _subject.Text = commit.Subject;
         ToolTipService.SetToolTip(_subject, commit.Subject);
         _byline.Text = $"{commit.Author}   ·   {commit.Date.ToLocalTime():yyyy-MM-dd HH:mm}   ·   {commit.ShortHash}";
-        _filesLabel.Text = "更改文件";
-        _diffEmpty.Text = "正在读取文件…";
+        _filesLabel.Text = L.Text("更改文件");
+        _diffEmpty.Text = L.Text("正在读取文件…");
         try
         {
             var changes = IsStash(commit) ? await repo.StashFilesAsync(commit.Hash, token) : await repo.CommitFilesAsync(commit.Hash, token);
@@ -124,7 +124,7 @@ public sealed partial class HistoryView
             var folder = _directoryScope && !string.IsNullOrEmpty(_fileScope) ? _fileScope.TrimEnd('/') + "/" : null;
             var files = changes.Where(x => folder == null || x.Path.StartsWith(folder, StringComparison.Ordinal) ||
                 x.OriginalPath?.StartsWith(folder, StringComparison.Ordinal) == true).Select(x => new HistoryFileRow(x.Path, x.Status, x.OriginalPath)).ToList();
-            _filesLabel.Text = $"更改文件  {files.Count}";
+            _filesLabel.Text = L.Format($"更改文件  {files.Count}");
             _files.ItemsSource = files;
             _files.SelectedItem = files.Find(f => f.Path == _fileScope) ?? files.FirstOrDefault();
             if (files.Count == 0) await SelectFileAsync();
@@ -141,9 +141,9 @@ public sealed partial class HistoryView
         _currentHunk = -1;
         _fileMenu.IsEnabled = file != null;
         _layout.IsEnabled = false;
-        _fileTitle.Text = file == null ? "文件差异" : (_blame ? "逐行追溯  ·  " : "") + file.Path;
-        ToolTipService.SetToolTip(_fileTitle, file?.Path ?? "文件差异");
-        ShowDiffMessage(file == null ? "这条提交没有文件改动" : "正在读取…");
+        _fileTitle.Text = file == null ? L.Text("文件差异") : (_blame ? L.Text("逐行追溯  ·  ") : "") + file.Path;
+        ToolTipService.SetToolTip(_fileTitle, file?.Path ?? L.Text("文件差异"));
+        ShowDiffMessage(file == null ? L.Text("这条提交没有文件改动") : L.Text("正在读取…"));
         if (file == null || Selected is not { } commit || _repository is not { } repo) return;
         try
         {
@@ -152,7 +152,7 @@ public sealed partial class HistoryView
             if (_blame)
             {
                 var revision = file.Mark == "D" ? commit.Parents.FirstOrDefault() : version;
-                if (revision == null) { ShowDiffMessage("此版本没有可追溯的文件"); return; }
+                if (revision == null) { ShowDiffMessage(L.Text("此版本没有可追溯的文件")); return; }
                 var text = await repo.BlameAsync(file.Path, revision, token);
                 token.ThrowIfCancellationRequested();
                 _diff.ItemTemplate = DiffTemplate(false);
@@ -180,11 +180,11 @@ public sealed partial class HistoryView
     {
         if (_patch == null) return;
         var rows = HistoryDiff.Parse(_patch, _split);
-        if (rows.Count == 0) { ShowDiffMessage("无文本差异"); return; }
+        if (rows.Count == 0) { ShowDiffMessage(L.Text("无文本差异")); return; }
         _diff.ItemTemplate = DiffTemplate(_split);
         _diff.ItemsSource = rows;
         _diffEmpty.Visibility = Visibility.Collapsed;
-        ToolTipService.SetToolTip(_layout, _split ? "切换到统一差异" : "切换到并排差异");
+        ToolTipService.SetToolTip(_layout, _split ? L.Text("切换到统一差异") : L.Text("切换到并排差异"));
     }
 
     private void ShowDiffMessage(string message)
@@ -210,7 +210,7 @@ public sealed partial class HistoryView
     {
         var menu = new MenuFlyout();
         if (SelectedFile is not { } file || Selected is not { } commit) return menu;
-        MenuItem(menu, "查看文件历史", async () =>
+        MenuItem(menu, L.Text("查看文件历史"), async () =>
         {
             var source = IsStash(commit) && _repository is { } repo ? await repo.StashFileRevisionAsync(commit.Hash, file.Path) : commit.Hash;
             _fileScope = file.Path;
@@ -221,27 +221,27 @@ public sealed partial class HistoryView
             _ignoreSearch = false;
             await QueryAsync(reset: true);
         });
-        MenuItem(menu, _blame ? "查看文件差异" : "逐行追溯", async () => { _blame = !_blame; await SelectFileAsync(); });
-        MenuItem(menu, "复制文件路径", () => { Copy(file.Path); return Task.CompletedTask; });
+        MenuItem(menu, _blame ? L.Text("查看文件差异") : L.Text("逐行追溯"), async () => { _blame = !_blame; await SelectFileAsync(); });
+        MenuItem(menu, L.Text("复制文件路径"), () => { Copy(file.Path); return Task.CompletedTask; });
         if (_repository is { } repository)
         {
-            MenuItem(menu, "对此文件运行自定义操作…", () => RunCustomAsync(repository, commit.Hash, file.Path));
+            MenuItem(menu, L.Text("对此文件运行自定义操作…"), () => RunCustomAsync(repository, commit.Hash, file.Path));
             async Task<string> SourceAsync() => IsStash(commit) ? await repository.StashFileRevisionAsync(commit.Hash, file.Path) : commit.Hash;
-            MenuItem(menu, "在外部编辑器中打开…", async () =>
+            MenuItem(menu, L.Text("在外部编辑器中打开…"), async () =>
             {
                 var source = file.Mark == "D" ? commit.Parents.FirstOrDefault() : await SourceAsync();
                 if (source != null) await ExternalTools.OpenRevisionAsync(XamlRoot, repository, source, file.Path);
             });
-            MenuItem(menu, "使用外部差异工具…", async () =>
+            MenuItem(menu, L.Text("使用外部差异工具…"), async () =>
                 await ExternalTools.DiffRevisionAsync(repository, await SourceAsync(), new(file.Path, file.Status, file.OriginalPath)));
         }
         if (_patch is { Length: > 0 } patch)
         {
-            MenuItem(menu, "追踪所选行的历史…", () => TrackDiffLinesAsync(false));
-            MenuItem(menu, "追踪所在区块的历史…", () => TrackDiffLinesAsync(true));
-            MenuItem(menu, "下一个区块  Ctrl+↓", () => MoveHunkAsync(1));
-            MenuItem(menu, "上一个区块  Ctrl+↑", () => MoveHunkAsync(-1));
-            MenuItem(menu, "复制差异", () => { Copy(patch); return Task.CompletedTask; });
+            MenuItem(menu, L.Text("追踪所选行的历史…"), () => TrackDiffLinesAsync(false));
+            MenuItem(menu, L.Text("追踪所在区块的历史…"), () => TrackDiffLinesAsync(true));
+            MenuItem(menu, L.Text("下一个区块  Ctrl+↓"), () => MoveHunkAsync(1));
+            MenuItem(menu, L.Text("上一个区块  Ctrl+↑"), () => MoveHunkAsync(-1));
+            MenuItem(menu, L.Text("复制差异"), () => { Copy(patch); return Task.CompletedTask; });
         }
         return menu;
     }
@@ -249,16 +249,16 @@ public sealed partial class HistoryView
     private async Task CommitInfoAsync()
     {
         if (Selected is not { } commit) return;
-        var lines = new List<string> { commit.Subject, "", $"提交   {commit.Hash}", $"作者   {commit.Author} <{commit.Email}>",
-            $"创作时间   {commit.Date.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}",
-            $"提交者   {commit.Committer} <{commit.CommitterEmail}>", $"提交时间   {commit.CommitterDate.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}" };
-        if (commit.Refs.Length > 0) lines.Add($"引用   {commit.Refs}");
-        foreach (var parent in commit.Parents) lines.Add($"父级   {parent}");
+        var lines = new List<string> { commit.Subject, "", L.Format($"提交   {commit.Hash}"), L.Format($"作者   {commit.Author} <{commit.Email}>"),
+            L.Format($"创作时间   {commit.Date.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}"),
+            L.Format($"提交者   {commit.Committer} <{commit.CommitterEmail}>"), L.Format($"提交时间   {commit.CommitterDate.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}") };
+        if (commit.Refs.Length > 0) lines.Add(L.Format($"引用   {commit.Refs}"));
+        foreach (var parent in commit.Parents) lines.Add(L.Format($"父级   {parent}"));
         if (commit.Body.Length > 0) { lines.Add(""); lines.Add(commit.Body); }
         var text = new TextBlock { Text = string.Join("\n", lines), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var scroll = new ScrollViewer { Content = text, MaxHeight = Math.Max(180, ActualHeight * 0.62) };
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "提交信息", Content = scroll, CloseButtonText = "关闭",
-            SecondaryButtonText = _standaloneLayout ? "" : "在独立窗口查看" };
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = L.Text("提交信息"), Content = scroll, CloseButtonText = L.Text("关闭"),
+            SecondaryButtonText = _standaloneLayout ? "" : L.Text("在独立窗口查看") };
         if (await dialog.ShowAsync() == ContentDialogResult.Secondary) await OpenCommitWindowAsync();
     }
 }

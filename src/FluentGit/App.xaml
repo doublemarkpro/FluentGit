@@ -8,10 +8,28 @@
             <ResourceDictionary.MergedDictionaries>
                 <controls:XamlControlsResources/>
             </ResourceDictionary.MergedDictionaries>
-            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#117560"/>
-            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#116B58"/>
-            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#105646"/>
-            <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#117560"/>
+            <Style x:Key="SidebarToggleStyle" TargetType="ToggleButton">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Grid x:Name="Surface" Background="{ThemeResource SubtleFillColorTransparentBrush}" CornerRadius="4">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/></VisualState.Setters></VisualState>
+                                        <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}"/></VisualState.Setters></VisualState>
+                                        <VisualState x:Name="Checked"/>
+                                        <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/></VisualState.Setters></VisualState>
+                                        <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}"/></VisualState.Setters></VisualState>
+                                        <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Surface.Opacity" Value="0.4"/></VisualState.Setters></VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

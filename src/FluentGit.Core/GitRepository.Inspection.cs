@@ -16,7 +16,7 @@ public sealed partial class GitRepository
         ["Node.js"] = "node_modules/\ndist/\ncoverage/\n.env\n",
         ["Python"] = "__pycache__/\n*.py[cod]\n.venv/\n.pytest_cache/\n"
     };
-    public static IReadOnlyList<string> IgnoreTemplates { get; } = ["不添加", .. IgnorePatterns.Keys];
+    public static IReadOnlyList<string> IgnoreTemplates { get; } = [L.Text("不添加"), .. IgnorePatterns.Keys];
     public async Task<string?> SuperprojectAsync(CancellationToken token = default)
     {
         if (IsBare) return null;
@@ -46,7 +46,7 @@ public sealed partial class GitRepository
     public async Task<bool> CreateIgnoreFileAsync(string template, CancellationToken token = default)
     {
         RequireWorkingTree();
-        if (!IgnorePatterns.TryGetValue(template, out var contents)) throw new ArgumentException("未知模板。", nameof(template));
+        if (!IgnorePatterns.TryGetValue(template, out var contents)) throw new ArgumentException(L.Text("未知模板。"), nameof(template));
         string path = Path.Combine(Root, ".gitignore");
         string temporary = Path.Combine(Root, ".fluentgit-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
@@ -84,9 +84,9 @@ public sealed partial class GitRepository
             var watch = Stopwatch.StartNew();
             await ReadAsync(args, token).ConfigureAwait(false); results.Add(new(label, watch.Elapsed));
         }
-        await Time("列出引用", ["for-each-ref", "--format=%(objectname)"]);
-        await Time("遍历最近 1,000 个提交", ["rev-list", "--all", "--max-count=1000"]);
-        await Time("统计对象库", ["count-objects", "-v"]);
+        await Time(L.Text("列出引用"), ["for-each-ref", "--format=%(objectname)"]);
+        await Time(L.Text("遍历最近 1,000 个提交"), ["rev-list", "--all", "--max-count=1000"]);
+        await Time(L.Text("统计对象库"), ["count-objects", "-v"]);
         return results;
     }
 
@@ -96,7 +96,7 @@ public sealed partial class GitRepository
     public Task SetSshIdentityAsync(string? path, CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(path)) return SetOrUnsetLocalAsync("core.sshCommand", "", token);
-        if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) throw new ArgumentException("请选择现有 SSH 密钥文件。");
+        if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) throw new ArgumentException(L.Text("请选择现有 SSH 密钥文件。"));
         // Git evaluates core.sshCommand using its shell. Quote the entire local filename as one argument.
         var quoted = "'" + path.Replace('\\', '/').Replace("'", "'\"'\"'") + "'";
         return SetOrUnsetLocalAsync("core.sshCommand", "ssh -o IdentitiesOnly=yes -i " + quoted, token);

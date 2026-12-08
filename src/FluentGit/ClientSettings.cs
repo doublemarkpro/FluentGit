@@ -4,12 +4,19 @@ namespace FluentGit;
 
 internal sealed class ClientSettings
 {
+    public string Language { get; set; } = "zh-CN";
     public string Theme { get; set; } = "系统";
+    public string AccentColor { get; set; } = "system";
+    public string InterfaceFontFamily { get; set; } = "Segoe UI Variable, Segoe UI";
+    public double InterfaceFontSize { get; set; } = 14;
+    public string TreeFontFamily { get; set; } = "Cascadia Mono, Consolas";
+    public double TreeFontSize { get; set; } = 13;
+    public string DiffFontFamily { get; set; } = "Consolas";
+    public double DiffFontSize { get; set; } = 12;
     public bool VerticalTabs { get; set; }
     public int Zoom { get; set; } = 100;
     public bool PollNotifications { get; set; }
     public bool TraceGit { get; set; }
-    public string ReleaseRepository { get; set; } = "";
     public Dictionary<string, List<string>> Workspaces { get; set; } = [];
     public Dictionary<string, string[]> Collapsed { get; set; } = [];
     public Dictionary<string, string[]> PinnedRefs { get; set; } = [];

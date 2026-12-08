@@ -64,9 +64,9 @@ public sealed partial class GitRepository
             var trees = await WorktreesAsync(cancellationToken).ConfigureAwait(false);
             var current = trees.SingleOrDefault(tree => SamePath(tree.Path, selected.Path));
             if (current is null || current != selected)
-                throw new InvalidOperationException("工作树已经改变。请刷新后重新选择。");
+                throw new InvalidOperationException(L.Text("工作树已经改变。请刷新后重新选择。"));
             if (current.Main || current.Current || current.Locked || current.Bare)
-                throw new InvalidOperationException("无法移除主工作树、当前工作树或已锁定的工作树。");
+                throw new InvalidOperationException(L.Text("无法移除主工作树、当前工作树或已锁定的工作树。"));
             // Let Git check for changes and untracked files. Never escalate to --force.
             await ReadAsync(["worktree", "remove", "--", current.Path], cancellationToken).ConfigureAwait(false);
         }, cancellationToken, allowBare: true);

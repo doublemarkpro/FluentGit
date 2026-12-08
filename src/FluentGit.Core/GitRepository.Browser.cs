@@ -74,7 +74,7 @@ public sealed partial class GitRepository
     public Task InitFlowAsync(CancellationToken token = default) => CommandAsync(["flow", "init", "-d"], token);
     public Task RunFlowAsync(string kind, bool start, string name, CancellationToken token = default)
     {
-        if (kind is not ("feature" or "release" or "hotfix")) throw new ArgumentException("请选择一个 Git-flow 分支类型。");
+        if (kind is not ("feature" or "release" or "hotfix")) throw new ArgumentException(L.Text("请选择一个 Git-flow 分支类型。"));
         return CommandAsync(["flow", kind, start ? "start" : "finish", RefArgument(name)], token);
     }
     public Task<string> SigningAsync(CancellationToken token = default) => ConfigAsync("commit.gpgsign", token);
@@ -88,7 +88,7 @@ public sealed partial class GitRepository
         if (!match.Success)
             match = System.Text.RegularExpressions.Regex.Match(await RemoteUrlAsync(remote, token).ConfigureAwait(false), pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (!match.Success || match.Groups[1].Value.Split('/').Any(p => p is "." or ".."))
-            throw new InvalidOperationException("请选择指向 github.com 的远程仓库。");
+            throw new InvalidOperationException(L.Text("请选择指向 github.com 的远程仓库。"));
         return match.Groups[1].Value;
     }
     private async Task<string> GitHubCliAsync(IEnumerable<string> args, CancellationToken token)
@@ -99,7 +99,7 @@ public sealed partial class GitRepository
         start.Environment["GH_PROMPT_DISABLED"] = "1";
         using var process = new Process { StartInfo = start };
         try { process.Start(); }
-        catch (Win32Exception e) { throw new InvalidOperationException("请安装 GitHub CLI (gh)，并使用 gh auth login 登录。", e); }
+        catch (Win32Exception e) { throw new InvalidOperationException(L.Text("请安装 GitHub CLI (gh)，并使用 gh auth login 登录。"), e); }
         var output = process.StandardOutput.ReadToEndAsync(token); var errors = process.StandardError.ReadToEndAsync(token);
         try { await process.WaitForExitAsync(token).ConfigureAwait(false); }
         catch (OperationCanceledException) { if (!process.HasExited) process.Kill(true); throw; }
@@ -131,11 +131,11 @@ public sealed partial class GitRepository
             if ((int)response.StatusCode is 403 or 429 && response.Headers.TryGetValues("X-RateLimit-Remaining", out var quota) && quota.Contains("0"))
             {
                 var when = response.Headers.TryGetValues("X-RateLimit-Reset", out var reset) && long.TryParse(reset.FirstOrDefault(), out var seconds)
-                    ? DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime().ToString("HH:mm") + " 后重试" : "稍后重试";
-                throw new InvalidOperationException($"GitHub 的匿名 API 额度已用完。请{when}，或登录 GitHub CLI。");
+                    ? L.Format($"{DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime():HH:mm} 后重试") : L.Text("稍后重试");
+                throw new InvalidOperationException(L.Format($"GitHub 的匿名 API 额度已用完。请{when}，或登录 GitHub CLI。"));
             }
             if (!response.IsSuccessStatusCode)
-                throw new InvalidOperationException($"GitHub 返回 HTTP {(int)response.StatusCode}。私有仓库请先登录 GitHub CLI。\n{cliError.Message}", cliError);
+                throw new InvalidOperationException(L.Format($"GitHub 返回 HTTP {(int)response.StatusCode}。私有仓库请先登录 GitHub CLI。\n{cliError.Message}"), cliError);
             json = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
         }
         using var doc = JsonDocument.Parse(json);
@@ -148,13 +148,13 @@ public sealed partial class GitRepository
     public async Task FetchPullRequestAsync(string remote, PullRequestInfo pr, string localName, CancellationToken token = default)
     {
         if (pr.Number < 1 || !string.Equals(await GitHubSlugAsync(remote,token).ConfigureAwait(false), pr.Slug, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("远程仓库已改变。");
+            throw new ArgumentException(L.Text("远程仓库已改变。"));
         await WriteAsync(async () =>
         {
             var dest = "refs/heads/" + RefArgument(localName);
             await ReadAsync(["check-ref-format", dest], token).ConfigureAwait(false);
             if ((await GitProcess.RunAsync(Root, ["show-ref", "--verify", "--quiet", dest], token).ConfigureAwait(false)).ExitCode == 0)
-                throw new InvalidOperationException("本地分支已存在，请选择新名称。");
+                throw new InvalidOperationException(L.Text("本地分支已存在，请选择新名称。"));
             string temporary = "refs/fluentgit/pr-" + Guid.NewGuid().ToString("N");
             try
             {

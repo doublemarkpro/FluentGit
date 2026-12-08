@@ -84,7 +84,7 @@ internal sealed class ChangesDiff
     public string BuildPatch(int index, IReadOnlySet<int>? offsets, bool reverse)
     {
         if (!CanPatch(index) || (offsets is not null && !CanPatchLines(index)))
-            throw new InvalidOperationException("此更改需要按整个文件处理。");
+            throw new InvalidOperationException(L.Text("此更改需要按整个文件处理。"));
 
         var hunk = _hunks[index];
         var patch = new StringBuilder();

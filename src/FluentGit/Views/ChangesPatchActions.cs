@@ -56,8 +56,8 @@ public sealed partial class ChangesView
             if (clipboard)
             {
                 var bytes = await ChangesPatchDialog.ReadClipboardAsync();
-                if (bytes is not { Length: > 0 }) throw new InvalidOperationException("剪贴板中没有补丁文本。");
-                source = (bytes, "剪贴板");
+                if (bytes is not { Length: > 0 }) throw new InvalidOperationException(L.Text("剪贴板中没有补丁文本。"));
+                source = (bytes, L.Text("剪贴板"));
             }
             else source = await ChangesPatchDialog.PickAsync(XamlRoot);
             if (source is null || _repository != repo) return;
@@ -152,7 +152,7 @@ public sealed partial class ChangesView
     }
     private void ShowMatch()
     {
-        FindCount.Text = DiffQuery.Text.Length == 0 ? "" : _matches.Count == 0 ? "0 项" : $"{_match + 1}/{_matches.Count}";
+        FindCount.Text = DiffQuery.Text.Length == 0 ? "" : _matches.Count == 0 ? L.Text("0 项") : $"{_match + 1}/{_matches.Count}";
         if (_matches.Count > 0) SelectPreviewRow(_matches[_match]);
     }
 }

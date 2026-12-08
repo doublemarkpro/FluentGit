@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <Property Id="DefaultUIFont" Value="WixUI_Font_Normal"/>
+    <Property Id="LaunchOnFinish" Value="1"/>
+    <Binary Id="AppIcon" SourceFile="$(PublishDir)\Assets\FluentGit.ico"/>
+    <CustomAction Id="OpenFluentGit" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]FluentGit.exe&quot;" Execute="immediate" Return="asyncNoWait"/>
+
+    <UI Id="FluentGitInstallerUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Microsoft YaHei UI" Size="9"/>
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Microsoft YaHei UI" Size="13"/>
+      <TextStyle Id="WixUI_Font_Title" FaceName="Microsoft YaHei UI" Size="9" Bold="yes"/>
+      <DialogRef Id="PrepareDlg"/>
+      <DialogRef Id="ProgressDlg"/>
+      <DialogRef Id="ErrorDlg"/>
+      <DialogRef Id="FatalError"/>
+      <DialogRef Id="UserExit"/>
+      <DialogRef Id="FilesInUse"/>
+      <DialogRef Id="MsiRMFilesInUse"/>
+
+      <Dialog Id="FluentGitFinish" Width="335" Height="148" Title="FluentGit 安装程序">
+        <Control Id="AppMark" Type="Icon" X="15" Y="17" Width="28" Height="28" IconSize="32" FixedSize="yes" Text="AppIcon"/>
+        <Control Id="Ready" Type="Text" X="53" Y="15" Width="265" Height="24" Text="{\WixUI_Font_Bigger}FluentGit 已安装" HideCondition="REMOVE~=&quot;ALL&quot;"/>
+        <Control Id="Location" Type="Text" X="53" Y="45" Width="265" Height="37" NoPrefix="yes"
+                 Text="可从开始菜单打开 FluentGit。安装位置为 [INSTALLFOLDER]" HideCondition="REMOVE~=&quot;ALL&quot;"/>
+        <Control Id="Launch" Type="CheckBox" X="53" Y="89" Width="214" Height="16" Property="LaunchOnFinish" CheckBoxValue="1"
+                 Text="启动 FluentGit" HideCondition="REMOVE~=&quot;ALL&quot;"/>
+        <Control Id="Removed" Type="Text" X="53" Y="15" Width="265" Height="24" Hidden="yes"
+                 Text="{\WixUI_Font_Bigger}FluentGit 已卸载" ShowCondition="REMOVE~=&quot;ALL&quot;"/>
+        <Control Id="Divider" Type="Line" X="0" Y="115" Width="335" Height="0"/>
+        <Control Id="Finish" Type="PushButton" X="260" Y="122" Width="60" Height="18" Default="yes" Text="完成">
+          <Publish Event="DoAction" Value="OpenFluentGit" Order="1" Condition="LaunchOnFinish = &quot;1&quot; AND NOT (REMOVE~=&quot;ALL&quot;)"/>
+          <Publish Event="EndDialog" Value="Return" Order="2"/>
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="FluentGitFinish" OnExit="success"/>
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common"/>
+  </Fragment>
+</Wix>

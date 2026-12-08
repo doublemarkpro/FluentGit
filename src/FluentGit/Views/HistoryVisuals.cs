@@ -28,8 +28,8 @@ internal static class HistoryVisuals
     internal static SolidColorBrush Brush(string hex) => Chrome.Brush(hex);
 
     internal static TextBlock Text(string value, double size = 13, bool bold = false, Brush? foreground = null) =>
-        new() { Text = value, FontSize = size, Foreground = foreground ?? Ink, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        UiText.AtSize(new TextBlock { Text = value, Foreground = foreground ?? Ink, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, size);
 
     internal static Button Icon(string glyph, string label)
     {
@@ -85,7 +85,7 @@ internal static class HistoryVisuals
     }
 
     private static DataTemplate Template(string body) => (DataTemplate)XamlReader.Load(
-        "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" + body + "</DataTemplate>");
+        "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' xmlns:ui='using:FluentGit'>" + body + "</DataTemplate>");
 
     internal static void EnableInlineHighlights(ListView list)
     {
@@ -126,50 +126,53 @@ internal static class HistoryVisuals
             </Canvas>
             <Grid Grid.Column="1" ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="5,1" MaxWidth="135" VerticalAlignment="Center" Visibility="{Binding ReferenceVisibility}">
-                <TextBlock Text="{Binding Reference}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding Reference}" ui:UiText.BaseSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
               </Border>
-              <TextBlock Grid.Column="1" Text="{Binding Subject}" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Grid.Column="1" Text="{Binding Subject}" ui:UiText.BaseSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
-            <TextBlock Grid.Column="2" Width="88" Text="{Binding Author}" Visibility="{Binding AuthorVisibility}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Grid.Column="3" Width="76" Text="{Binding Hash}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-            <TextBlock Grid.Column="4" Width="40" Text="{Binding Date}" Visibility="{Binding DateVisibility}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <TextBlock Grid.Column="2" ui:UiText.ColumnWidth="88" Text="{Binding Author}" Visibility="{Binding AuthorVisibility}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Grid.Column="3" ui:UiText.ColumnWidth="76" Text="{Binding Hash}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <TextBlock Grid.Column="4" ui:UiText.ColumnWidth="40" Text="{Binding Date}" Visibility="{Binding DateVisibility}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
           </Grid>
           """);
     }
 
     internal static DataTemplate FileTemplate() => Template("""
-        <Grid Height="43" Padding="10,0" ColumnSpacing="8">
+        <Grid MinHeight="43" Padding="10,0" ColumnSpacing="8">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Border Background="{Binding MarkBackground}" Width="21" Height="21" CornerRadius="4" VerticalAlignment="Center">
-            <TextBlock Text="{Binding Mark}" Foreground="{Binding MarkForeground}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <Border Background="{Binding MarkBackground}" MinWidth="21" MinHeight="21" CornerRadius="4" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Mark}" Foreground="{Binding MarkForeground}" ui:UiText.BaseSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
-            <TextBlock Text="{Binding Name}" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Text="{Binding Folder}" Visibility="{Binding FolderVisibility}" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding Name}" ui:UiText.BaseSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding Folder}" Visibility="{Binding FolderVisibility}" ui:UiText.BaseSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </Grid>
         """);
 
-    internal static DataTemplate DiffTemplate(bool split) => Template(split ? """
+    private const string DiffFont = """FontFamily="{Binding Family, Source={StaticResource HistoryCodeTypeface}, Mode=OneWay}" FontSize="{Binding Size, Source={StaticResource HistoryCodeTypeface}, Mode=OneWay}" """;
+    private const string Gutter = """MinWidth="{Binding GutterWidth, Source={StaticResource HistoryCodeTypeface}, Mode=OneWay}" """;
+
+    internal static DataTemplate DiffTemplate(bool split) => Template(split ? $$"""
         <Grid MinHeight="23">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Grid Background="{Binding LeftBackground}" ColumnSpacing="5" Padding="5,2">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <TextBlock Text="{Binding OldNumber}" FontFamily="Consolas" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Right"/>
-            <TextBlock x:Name="InlineLeft" Grid.Column="1" IsTextSelectionEnabled="True" TextWrapping="Wrap" Text="{Binding Left}" FontFamily="Consolas" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding OldNumber}" {{DiffFont}} {{Gutter}} Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Right"/>
+            <TextBlock x:Name="InlineLeft" Grid.Column="1" IsTextSelectionEnabled="True" TextWrapping="Wrap" Text="{Binding Left}" {{DiffFont}} Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
           </Grid>
           <Grid Grid.Column="1" Background="{Binding RightBackground}" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0" ColumnSpacing="5" Padding="5,2">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <TextBlock Text="{Binding NewNumber}" FontFamily="Consolas" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Right"/>
-            <TextBlock x:Name="InlineRight" Grid.Column="1" IsTextSelectionEnabled="True" TextWrapping="Wrap" Text="{Binding Right}" FontFamily="Consolas" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding NewNumber}" {{DiffFont}} {{Gutter}} Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Right"/>
+            <TextBlock x:Name="InlineRight" Grid.Column="1" IsTextSelectionEnabled="True" TextWrapping="Wrap" Text="{Binding Right}" {{DiffFont}} Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
           </Grid>
         </Grid>
-        """ : """
+        """ : $$"""
         <Grid Background="{Binding Background}" MinHeight="23" Padding="5,2" ColumnSpacing="5">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="31"/><ColumnDefinition Width="31"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <TextBlock Text="{Binding OldNumber}" FontFamily="Consolas" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Right"/>
-          <TextBlock Grid.Column="1" Text="{Binding NewNumber}" FontFamily="Consolas" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Right"/>
-          <TextBlock x:Name="InlineUnified" Grid.Column="2" Text="{Binding Text}" IsTextSelectionEnabled="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding OldNumber}" {{DiffFont}} {{Gutter}} Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Right"/>
+          <TextBlock Grid.Column="1" Text="{Binding NewNumber}" {{DiffFont}} {{Gutter}} Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Right"/>
+          <TextBlock x:Name="InlineUnified" Grid.Column="2" Text="{Binding Text}" IsTextSelectionEnabled="True" TextWrapping="Wrap" {{DiffFont}} Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
         </Grid>
         """);
 }

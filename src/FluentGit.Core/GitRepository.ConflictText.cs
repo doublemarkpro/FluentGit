@@ -10,16 +10,16 @@ public sealed partial class GitRepository
     {
         var fullPath = RegularWorkTreeFile(path, allowMissing: false);
         var entries = await ReadAsync(["ls-files", "-u", "-z", "--", path], cancellationToken).ConfigureAwait(false);
-        if (entries.Length == 0) throw new InvalidOperationException("此文件的冲突已被解决。");
+        if (entries.Length == 0) throw new InvalidOperationException(L.Text("此文件的冲突已被解决。"));
         var info = new FileInfo(fullPath);
         if (!info.Exists || info.Length > 4 * 1024 * 1024)
-            throw new InvalidOperationException("逐区块编辑支持 4 MB 以内的文本文件。此冲突可以按整个文件解决。");
+            throw new InvalidOperationException(L.Text("逐区块编辑支持 4 MB 以内的文本文件。此冲突可以按整个文件解决。"));
         var original = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
         string text;
         try { text = new UTF8Encoding(false, true).GetString(original); }
-        catch (DecoderFallbackException) { throw new InvalidOperationException("此文件无法作为 UTF-8 文本编辑，可以按整个文件解决。"); }
+        catch (DecoderFallbackException) { throw new InvalidOperationException(L.Text("此文件无法作为 UTF-8 文本编辑，可以按整个文件解决。")); }
         if (text.Contains('\0'))
-            throw new InvalidOperationException("二进制冲突可以按整个文件解决。");
+            throw new InvalidOperationException(L.Text("二进制冲突可以按整个文件解决。"));
 
         // Worktrees using the ordinary merge style omit the base section. Build
         // a separate diff3 rendering so the editor can match unmodified sides.
@@ -34,7 +34,7 @@ public sealed partial class GitRepository
             var fullPath = RegularWorkTreeFile(path, allowMissing: false);
             var entries = await ReadAsync(["ls-files", "-u", "-z", "--", path], cancellationToken).ConfigureAwait(false);
             if (entries.Length == 0 || entries != expected.IndexEntries)
-                throw new InvalidOperationException("冲突的索引状态已经改变。请重新打开冲突编辑器。");
+                throw new InvalidOperationException(L.Text("冲突的索引状态已经改变。请重新打开冲突编辑器。"));
             var temp = Path.Combine(Path.GetDirectoryName(fullPath)!, $".fluentgit-{Guid.NewGuid():N}.tmp");
             try
             {
@@ -43,11 +43,11 @@ public sealed partial class GitRepository
                 await using (var input = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
                 {
                     if (input.Length != expected.Original.Length)
-                        throw new InvalidOperationException("文件已在外部更改。请重新打开冲突编辑器。");
+                        throw new InvalidOperationException(L.Text("文件已在外部更改。请重新打开冲突编辑器。"));
                     var current = new byte[expected.Original.Length];
                     await input.ReadExactlyAsync(current, cancellationToken).ConfigureAwait(false);
                     if (!current.AsSpan().SequenceEqual(expected.Original))
-                        throw new InvalidOperationException("文件已在外部更改。请重新打开冲突编辑器。");
+                        throw new InvalidOperationException(L.Text("文件已在外部更改。请重新打开冲突编辑器。"));
                     cancellationToken.ThrowIfCancellationRequested();
                     File.Replace(temp, fullPath, null);
                 }

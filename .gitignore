@@ -2,5 +2,6 @@
 **/bin/
 **/obj/
 artifacts/
+.wix/
 *.user
 *.suo

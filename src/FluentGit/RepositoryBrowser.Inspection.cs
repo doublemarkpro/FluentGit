@@ -13,13 +13,13 @@ internal sealed partial class RepositoryBrowser
 
     private async Task SizesAsync(string rev, int id)
     {
-        if (!(await repo.SnapshotAsync()).HasHead) { if (id == version) Place(this, Empty("首个提交完成后即可查看文件大小。"), 1); return; }
+        if (!(await repo.SnapshotAsync()).HasHead) { if (id == version) Place(this, Empty(L.Text("首个提交完成后即可查看文件大小。")), 1); return; }
         var sizes = await repo.BlobSizesAsync(rev);
         if (id != version) return;
         var body = new Grid { RowSpacing = 10 }; body.RowDefinitions.Add(AutoRow()); body.RowDefinitions.Add(StarRow());
         var head = Row(); var map = new Canvas { Background = Brush(CanvasColor) };
         var label = Label("", 13, Muted); var currentDir = ""; var groups = new List<SizeGroup>();
-        var up = IconButton("上一级", "\uE74A", (_, _) => { });
+        var up = IconButton(L.Text("上一级"), "\uE74A", (_, _) => { });
         up.Click += (_, _) => { var cut = currentDir.LastIndexOf('/'); currentDir = cut < 0 ? "" : currentDir[..cut]; LoadDirectory(); };
         head.Children.Add(up); head.Children.Add(label); Place(body, head); Place(body, map, 1); Place(this, body, 1);
         void LoadDirectory()
@@ -30,7 +30,7 @@ internal sealed partial class RepositoryBrowser
                 .GroupBy(s => s.relative.Split('/', 2)[0], StringComparer.Ordinal)
                 .Select(g => new SizeGroup(g.Key, g.Sum(f => f.Bytes), g.First().relative.Contains('/'), g.Count()))
                 .OrderByDescending(g => g.Bytes).ThenBy(g => g.Name, StringComparer.Ordinal).ToList();
-            up.IsEnabled = currentDir.Length > 0; label.Text = $"{rev}   /{currentDir}    {BytesLabel(groups.Sum(g => g.Bytes))} · {groups.Sum(g => g.Count):N0} 个文件";
+            up.IsEnabled = currentDir.Length > 0; label.Text = L.Format($"{rev}   /{currentDir}    {BytesLabel(groups.Sum(g => g.Bytes))} · {groups.Sum(g => g.Count):N0} 个文件");
             Paint();
         }
         void Paint()
@@ -56,12 +56,12 @@ internal sealed partial class RepositoryBrowser
                         HorizontalContentAlignment = HorizontalAlignment.Left,
                         Content = Label(g.Name + "\n" + BytesLabel(g.Bytes), 12, Ink, g.Directory)
                     };
-                    ToolTipService.SetToolTip(item, $"{g.Name} · {BytesLabel(g.Bytes)} · {g.Count} 个文件");
+                    ToolTipService.SetToolTip(item, L.Format($"{g.Name} · {BytesLabel(g.Bytes)} · {g.Count} 个文件"));
                     item.Click += async (_, _) =>
                     {
                         var path = currentDir == "" ? g.Name : currentDir + "/" + g.Name;
                         if (g.Directory) { currentDir = path; LoadDirectory(); }
-                        else await window.RunAsync("文件历史", () => pathHistory(rev, path, false));
+                        else await window.RunAsync(L.Text("文件历史"), () => pathHistory(rev, path, false));
                     };
                     Canvas.SetLeft(item, box.X); Canvas.SetTop(item, box.Y); map.Children.Add(item); return;
                 }
@@ -82,12 +82,12 @@ internal sealed partial class RepositoryBrowser
     {
         var body = new StackPanel { Spacing = 12 };
         var result = new StackPanel { Spacing = 6 };
-        var run = Button("运行测量", "\uE768", async (s, _) =>
+        var run = Button(L.Text("运行测量"), "\uE768", async (s, _) =>
         {
             var b = (Button)s; b.IsEnabled = false;
             try
             {
-                await window.RunAsync("测量 Git 性能", async () =>
+                await window.RunAsync(L.Text("测量 Git 性能"), async () =>
                 {
                     var times = await repo.BenchmarkAsync();
                     if (id != version) return;
@@ -97,6 +97,6 @@ internal sealed partial class RepositoryBrowser
             }
             finally { b.IsEnabled = true; }
         });
-        body.Children.Add(Label("测量本机 Git 读取当前仓库的用时。", 14, Muted)); body.Children.Add(run); body.Children.Add(result); Place(this, body, 1);
+        body.Children.Add(Label(L.Text("测量本机 Git 读取当前仓库的用时。"), 14, Muted)); body.Children.Add(run); body.Children.Add(result); Place(this, body, 1);
     }
 }

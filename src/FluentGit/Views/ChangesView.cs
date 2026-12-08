@@ -59,7 +59,7 @@ public sealed partial class ChangesView : UserControl
             double max = Math.Max(110, Workspace.ActualWidth - 190);
             FilesColumn.Width = new GridLength(Math.Clamp(width, Math.Min(170, max), max));
         }
-        Workspace.Children.Add(new PaneDivider(Workspace, true, "调整文件列表与差异宽度", () => FilesColumn.ActualWidth, width =>
+        Workspace.Children.Add(new PaneDivider(Workspace, true, L.Text("调整文件列表与差异宽度"), () => FilesColumn.ActualWidth, width =>
         {
             if (Workspace.ActualWidth <= 0) return;
             double fraction = width / Workspace.ActualWidth;
@@ -164,14 +164,14 @@ public sealed partial class ChangesView : UserControl
             StagedCount.Text = staged.Count.ToString();
             NoStaged.Visibility = Visible(staged.Count == 0);
             NoUnstaged.Visibility = Visible(unstaged.Count == 0);
-            Summary.Text = snapshot.Changes.Count == 0 ? "工作区干净" : $"{snapshot.Changes.Count} 个文件";
+            Summary.Text = snapshot.Changes.Count == 0 ? L.Text("工作区干净") : L.Format($"{snapshot.Changes.Count} 个文件");
             StageAll.IsEnabled = unstaged.Any(x => !x.File.Conflict);
             UnstageAll.IsEnabled = staged.Count > 0;
             OperationPanel.Visibility = Visible(snapshot.Operation is not null);
             var operation = OperationName(snapshot.Operation);
             var conflicts = snapshot.Changes.Count(x => x.Conflict);
-            OperationLabel.Text = snapshot.RebaseEdit ? "变基已暂停，可修订当前提交后继续" :
-                conflicts == 0 ? $"{operation}进行中" : $"{operation}进行中 · {conflicts} 个冲突";
+            OperationLabel.Text = snapshot.RebaseEdit ? L.Text("变基已暂停，可修订当前提交后继续") :
+                conflicts == 0 ? L.Format($"{operation}进行中") : L.Format($"{operation}进行中 · {conflicts} 个冲突");
             UpdateNotices();
             await SelectAsync(next);
         }
@@ -213,10 +213,10 @@ public sealed partial class ChangesView : UserControl
         using var request = new CancellationTokenSource();
         _diffRequest = request;
         FileTitle.Text = file.Name;
-        FileSubtitle.Text = (file.Staged ? "已暂存 · " : "未暂存 · ") + file.File.Path;
+        FileSubtitle.Text = (file.Staged ? L.Text("已暂存 · ") : L.Text("未暂存 · ")) + file.File.Path;
         FileSubtitle.Visibility = Visibility.Visible;
         ToolTipService.SetToolTip(FileTitle, file.Description);
-        EmptyText.Text = "正在读取差异…";
+        EmptyText.Text = L.Text("正在读取差异…");
         try
         {
             if (IsImage(file))
@@ -229,7 +229,7 @@ public sealed partial class ChangesView : UserControl
             if (patch.Length > 600_000)
             {
                 _largePatch = patch;
-                EmptyText.Text = $"此差异包含 {patch.Count(c => c == '\n'):N0} 行";
+                EmptyText.Text = L.Format($"此差异包含 {patch.Count(c => c == '\n'):N0} 行");
                 LoadLarge.Visibility = Visibility.Visible;
                 return;
             }
@@ -240,7 +240,7 @@ public sealed partial class ChangesView : UserControl
         {
             if (!request.IsCancellationRequested)
             {
-                EmptyText.Text = "无法读取文件差异";
+                EmptyText.Text = L.Text("无法读取文件差异");
                 ShowError(ex);
             }
         }
@@ -260,10 +260,10 @@ public sealed partial class ChangesView : UserControl
         Preview.ItemsSource = null;
         UpdateMatches();
         LoadLarge.Visibility = Visibility.Collapsed;
-        EmptyText.Text = _snapshot?.Changes.Count == 0 ? "所有更改均已提交" : "选择文件以查看差异";
+        EmptyText.Text = _snapshot?.Changes.Count == 0 ? L.Text("所有更改均已提交") : L.Text("选择文件以查看差异");
         EmptyIcon.Glyph = _snapshot?.Changes.Count == 0 ? "\uE73E" : "\uE8A5";
         PreviewEmpty.Visibility = Visibility.Visible;
-        FileTitle.Text = "文件差异";
+        FileTitle.Text = L.Text("文件差异");
         ToolTipService.SetToolTip(FileTitle, null);
         FileSubtitle.Visibility = Visibility.Collapsed;
         UpdateActions();
@@ -276,7 +276,7 @@ public sealed partial class ChangesView : UserControl
         _diff = ChangesDiff.Parse(patch);
         if (_diff.Lines.Count == 0)
         {
-            EmptyText.Text = "没有可显示的文本差异";
+            EmptyText.Text = L.Text("没有可显示的文本差异");
             PreviewEmpty.Visibility = Visibility.Visible;
         }
         else
@@ -328,7 +328,7 @@ public sealed partial class ChangesView : UserControl
         AmendBox.IsEnabled = _snapshot?.HasHead == true && (operation is null || _snapshot.RebaseEdit);
         RecentMessages.IsEnabled = _snapshot?.HasHead == true;
         var canCommit = AmendBox.IsChecked == true || _snapshot?.Changes.Any(x => x.Staged) == true;
-        CommitButton.Content = AmendBox.IsChecked == true ? "修订提交" : "提交";
+        CommitButton.Content = AmendBox.IsChecked == true ? L.Text("修订提交") : L.Text("提交");
         CommitButton.IsEnabled = canCommit && !string.IsNullOrWhiteSpace(MessageBox.Text) &&
             _snapshot?.Changes.Any(x => x.Conflict) != true &&
             (operation is null or "merge" || (_snapshot?.RebaseEdit == true && AmendBox.IsChecked == true));
@@ -336,7 +336,7 @@ public sealed partial class ChangesView : UserControl
         var conflict = _selectedFile?.File.Conflict == true;
         var image = _selectedFile != null && IsImage(_selectedFile);
         LayoutMode.Visibility = Visible(!image);
-        var verb = _selectedFile?.Staged == true ? "撤回" : "暂存";
+        var verb = _selectedFile?.Staged == true ? L.Text("撤回") : L.Text("暂存");
         UseOurs.Visibility = UseTheirs.Visibility = Visible(conflict);
         EditConflict.Visibility = Visible(conflict && !image);
         DiscardFile.Visibility = Visible(_canDiscard && _selectedFile is not null);
@@ -347,11 +347,11 @@ public sealed partial class ChangesView : UserControl
         OpenWorkingEditor.IsEnabled = _canOpenFile;
         ExternalDiff.Visibility = Visible(!conflict);
         ExternalMerge.Visibility = Visible(conflict);
-        ToggleFile.Content = selected.Length > 1 ? $"{verb}所选 {selected.Length} 项" : conflict ? "标记为已解决" : verb + "文件";
+        ToggleFile.Content = selected.Length > 1 ? L.Format($"{verb}所选 {selected.Length} 项") : conflict ? L.Text("标记为已解决") : L.Format($"{verb}文件");
         ToggleFile.IsEnabled = selected.Length > 0 && (selected.Length == 1 || selected.All(f => !f.File.Conflict));
         DiscardFile.Visibility = Visible(_canDiscard && selected.Length == 1);
-        ToggleHunk.Content = verb + "区块";
-        ToggleLine.Content = verb + "所选行";
+        ToggleHunk.Content = L.Format($"{verb}区块");
+        ToggleLine.Content = L.Format($"{verb}所选行");
         var (hunk, offsets) = SelectedLines();
         ToggleHunk.IsEnabled = _diff?.CanPatch(hunk) == true;
         CopyHunk.IsEnabled = ToggleHunk.IsEnabled;
@@ -404,8 +404,8 @@ public sealed partial class ChangesView : UserControl
         if (_selectedFile is not { } row || _repository is not { } repo) return;
         var selected = SelectedFiles();
         if (selected.Length == 0 || (selected.Length > 1 && selected.Any(f => f.File.Conflict))) return;
-        if (row.File.Conflict && !await ConfirmAsync("标记冲突为已解决？",
-            $"将把 {row.File.Path} 当前的工作副本加入暂存区。", "标记为已解决")) return;
+        if (row.File.Conflict && !await ConfirmAsync(L.Text("标记冲突为已解决？"),
+            L.Format($"将把 {row.File.Path} 当前的工作副本加入暂存区。"), L.Text("标记为已解决"))) return;
         if (_repository != repo || _selectedFile != row) return;
         var paths = selected.Select(f => f.File.Path).ToArray();
         await WriteAsync(r => row.Staged ? r.UnstageAsync(paths) : r.StageAsync(paths));
@@ -432,7 +432,7 @@ public sealed partial class ChangesView : UserControl
         if (!UnstagedList.SelectedItems.Contains(row)) UnstagedList.SelectedItem = row;
         if (!_canDiscard || UnstagedList.SelectedItems.Count != 1) return;
         var menu = new MenuFlyout();
-        var discard = new MenuFlyoutItem { Text = "丢弃此文件的更改…" };
+        var discard = new MenuFlyoutItem { Text = L.Text("丢弃此文件的更改…") };
         discard.Click += async (_, _) => await DiscardAsync(row);
         menu.Items.Add(discard);
         menu.ShowAt(UnstagedList, new FlyoutShowOptions { Position = e.GetPosition(UnstagedList) });
@@ -446,10 +446,10 @@ public sealed partial class ChangesView : UserControl
     {
         if (_repository is not { } repo || row.Staged || row.File.Conflict || !_canDiscard) return;
         var untracked = row.File.IndexStatus == '?';
-        var detail = untracked ? "此文件未被 Git 跟踪，将从磁盘永久删除。" :
-            "将把此文件的工作副本恢复为暂存区中的版本。未暂存的更改将丢失。";
-        if (await ConfirmAsync(untracked ? "删除未跟踪文件？" : "丢弃未暂存的更改？",
-            $"{row.File.Path}\n\n{detail}", untracked ? "永久删除" : "丢弃更改") && _repository == repo)
+        var detail = untracked ? L.Text("此文件未被 Git 跟踪，将从磁盘永久删除。") :
+            L.Text("将把此文件的工作副本恢复为暂存区中的版本。未暂存的更改将丢失。");
+        if (await ConfirmAsync(untracked ? L.Text("删除未跟踪文件？") : L.Text("丢弃未暂存的更改？"),
+            $"{row.File.Path}\n\n{detail}", untracked ? L.Text("永久删除") : L.Text("丢弃更改")) && _repository == repo)
             await WriteAsync(r => r.DiscardAsync(row.File));
     }
 
@@ -484,7 +484,7 @@ public sealed partial class ChangesView : UserControl
     {
         if (_selectedFile is not { File.Conflict: true } row || _repository is not { } repo) return;
         var side = ours ? "ours" : "theirs";
-        if (await ConfirmAsync($"采用 Git 的 {side} 版本？", $"将替换 {row.File.Path} 的工作副本，并将结果加入暂存区。", $"采用 {side}") &&
+        if (await ConfirmAsync(L.Format($"采用 Git 的 {side} 版本？"), L.Format($"将替换 {row.File.Path} 的工作副本，并将结果加入暂存区。"), L.Format($"采用 {side}")) &&
             _repository == repo && _selectedFile == row)
             await WriteAsync(r => r.ResolveAsync(row.File.Path, ours));
     }
@@ -535,14 +535,14 @@ public sealed partial class ChangesView : UserControl
 
     private static string OperationName(string? operation) => operation switch
     {
-        "merge" => "合并", "rebase" => "变基", "cherry-pick" => "拣选", "revert" => "还原提交", _ => "Git 操作"
+        "merge" => L.Text("合并"), "rebase" => L.Text("变基"), "cherry-pick" => L.Text("拣选"), "revert" => L.Text("还原提交"), _ => L.Text("Git 操作")
     };
     private async void ContinueOperation(object sender, RoutedEventArgs e) => await WriteAsync(repo => repo.ContinueAsync());
     private async void AbortOperation(object sender, RoutedEventArgs e)
     {
         if (_repository is not { } repo || _snapshot?.Operation is not { } op) return;
         var name = OperationName(op);
-        if (await ConfirmAsync($"中止{name}？", "Git 将尝试恢复操作开始前的状态。当前的冲突解决结果可能会丢失。", $"中止{name}") && _repository == repo)
+        if (await ConfirmAsync(L.Format($"中止{name}？"), L.Text("Git 将尝试恢复操作开始前的状态。当前的冲突解决结果可能会丢失。"), L.Format($"中止{name}")) && _repository == repo)
             await WriteAsync(r => r.AbortAsync());
     }
 
@@ -552,7 +552,7 @@ public sealed partial class ChangesView : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot, Title = title, Content = content,
-            PrimaryButtonText = accept, CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
+            PrimaryButtonText = accept, CloseButtonText = L.Text("取消"), DefaultButton = ContentDialogButton.Close
         };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }

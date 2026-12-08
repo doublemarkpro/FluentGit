@@ -9,6 +9,9 @@ public partial class App : Application
     public App()
     {
         UnhandledException += (_, args) => LogFailure(args.Exception);
+        string language = ClientSettings.Load().Language == "en-US" ? "en-US" : "zh-CN";
+        FluentGit.Core.LocalizedText.SetLanguage(language);
+        Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
         InitializeComponent();
     }
     private static void LogFailure(Exception error)
@@ -25,6 +28,8 @@ public partial class App : Application
     {
         try
         {
+            Chrome.InstallAccentResources();
+            UiText.Install();
             window = new MainWindow(Environment.GetCommandLineArgs().Skip(1).FirstOrDefault());
             window.Activate();
         }

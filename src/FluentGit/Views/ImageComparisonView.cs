@@ -55,7 +55,7 @@ internal static class ImageComparisonView
                 // A renamed, damaged, or unsupported image need not hide its valid counterpart.
             }
         }
-        var message = Text(version.Missing ? "无此文件" : "图像无法预览", 12, foreground: Muted);
+        var message = Text(version.Missing ? L.Text("无此文件") : L.Text("图像无法预览"), 12, foreground: Muted);
         message.HorizontalAlignment = HorizontalAlignment.Center;
         Put(panel, message, row: 1);
         return panel;

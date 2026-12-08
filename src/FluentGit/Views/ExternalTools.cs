@@ -21,14 +21,14 @@ internal static class ExternalTools
     internal static async Task ConfigureAsync(XamlRoot root)
     {
         var settings = Read();
-        var editor = new TextBox { Header = "文本编辑器（.exe）", Text = settings.Editor, PlaceholderText = DefaultEditor };
-        var browse = new Button { Content = "选择程序…", HorizontalAlignment = HorizontalAlignment.Left };
-        var diff = new TextBox { Header = "差异工具名称", Text = settings.DiffTool, PlaceholderText = "使用 Git 的 diff.tool" };
-        var merge = new TextBox { Header = "合并工具名称", Text = settings.MergeTool, PlaceholderText = "使用 Git 的 merge.tool" };
+        var editor = new TextBox { Header = L.Text("文本编辑器（.exe）"), Text = settings.Editor, PlaceholderText = DefaultEditor };
+        var browse = new Button { Content = L.Text("选择程序…"), HorizontalAlignment = HorizontalAlignment.Left };
+        var diff = new TextBox { Header = L.Text("差异工具名称"), Text = settings.DiffTool, PlaceholderText = L.Text("使用 Git 的 diff.tool") };
+        var merge = new TextBox { Header = L.Text("合并工具名称"), Text = settings.MergeTool, PlaceholderText = L.Text("使用 Git 的 merge.tool") };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var fields = new StackPanel { Spacing = 9, MinWidth = Math.Min(root.Size.Width * .55, 390) };
         fields.Children.Add(editor); fields.Children.Add(browse); fields.Children.Add(diff); fields.Children.Add(merge); fields.Children.Add(error);
-        var dialog = new ContentDialog { XamlRoot = root, Title = "外部工具", PrimaryButtonText = "保存", CloseButtonText = "取消",
+        var dialog = new ContentDialog { XamlRoot = root, Title = L.Text("外部工具"), PrimaryButtonText = L.Text("保存"), CloseButtonText = L.Text("取消"),
             DefaultButton = ContentDialogButton.Primary, Content = fields };
         browse.Click += async (_, _) =>
         {
@@ -75,7 +75,7 @@ internal static class ExternalTools
     private static void ValidateEditor(string exe)
     {
         if (!Path.IsPathFullyQualified(exe) || !Path.GetExtension(exe).Equals(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(exe))
-            throw new InvalidOperationException("请选择已安装编辑器的 .exe 文件。");
+            throw new InvalidOperationException(L.Text("请选择已安装编辑器的 .exe 文件。"));
     }
     private static void Launch(string file, string directory)
     {

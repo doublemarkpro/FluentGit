@@ -12,73 +12,75 @@ namespace FluentGit;
 internal sealed partial class MainWindow
 {
     private sealed record ShellCommand(string Group, string Text, Func<Task> Execute, bool RepositoryOnly = false,
-        VirtualKey Key = VirtualKey.None, VirtualKeyModifiers Modifiers = VirtualKeyModifiers.Control, bool WorktreeOnly = false);
+        VirtualKey Key = VirtualKey.None, VirtualKeyModifiers Modifiers = VirtualKeyModifiers.Control, bool WorktreeOnly = false,
+        bool StartsSection = false, bool? VerticalPosition = null);
     private readonly List<(MenuFlyoutItem Item, ShellCommand Cmd)> menuItems = [];
     private bool Available(ShellCommand c) => (!c.RepositoryOnly || current != null) && (!c.WorktreeOnly || current is { Repository.IsBare: false });
     private const VirtualKeyModifiers CtrlShift = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift;
     private const VirtualKeyModifiers CtrlAlt = VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu;
     private IReadOnlyList<ShellCommand> Commands() =>
     [
-        new("文件", "打开本地仓库…", OpenFolderAsync),
-        new("文件", "克隆仓库…", () => CreateAsync(true)), new("文件", "新建仓库…", () => CreateAsync(false)),
-        new("文件", "仓库中心", () => { ShowHome(); return Task.CompletedTask; }, Key: VirtualKey.T),
-        new("文件", "快速启动…", QuickLaunchAsync, Key: VirtualKey.P),
-        new("文件", "关闭标签", () => { if (current is {IsWorking:false} s) Close(s); return Task.CompletedTask; }, true),
-        new("文件", "恢复上次关闭的标签", RestoreAsync, Key: VirtualKey.T, Modifiers: CtrlShift),
-        new("文件", "工作区集合…", WorkspacesAsync),
-        new("文件", "外部编辑器与比较工具…", async () => { await Views.ExternalTools.ConfigureAsync(frame.XamlRoot); }),
-        new("文件", "管理自定义操作…", () => Views.CustomActionsDialog.ManageAsync(frame.XamlRoot, current?.Repository)),
-        new("文件", "仓库 SSH 与签名设置…", () => current!.SettingsAsync(), true),
-        new("文件", "GitHub 账户…", () => current!.ShowToolAsync("GitHub 账户"), true),
-        new("文件", "偏好设置…", PreferencesAsync),
-        new("文件", "检查更新…", CheckForUpdatesAsync),
-        new("文件", "退出", () => { Close(); return Task.CompletedTask; }),
-        new("视图", "本地更改", () => current!.ShowAsync("changes"), true, VirtualKey.Number1, WorktreeOnly: true),
-        new("视图", "提交历史", () => current!.ShowAsync("history"), true, VirtualKey.Number2),
-        new("视图", "定位 HEAD", () => current!.ShowHeadAsync(), true),
-        new("视图", "提交图筛选…", () => current!.GraphOptionsAsync(), true),
-        new("视图", "展开或收起提交详情", () => current!.ToggleDetailsAsync(), true, VirtualKey.D, CtrlShift),
-        new("视图", "引用日志", () => current!.ShowAsync("reflog"), true),
-        new("视图", "已忽略的文件", () => current!.ShowAsync("ignored"), true, WorktreeOnly:true),
-        new("视图", "切换引用日志或忽略文件", () => current!.ToggleAuxiliaryViewAsync(), true, (VirtualKey)0xBE, CtrlShift),
-        new("视图", "操作记录…", ActivityAsync),
-        new("视图", "Git 命令记录…", () =>
+        new(L.Text("文件"), L.Text("打开本地仓库…"), OpenFolderAsync),
+        new(L.Text("文件"), L.Text("克隆仓库…"), () => CreateAsync(true)), new(L.Text("文件"), L.Text("新建仓库…"), () => CreateAsync(false)),
+        new(L.Text("文件"), L.Text("仓库中心"), () => { ShowHome(); return Task.CompletedTask; }, Key: VirtualKey.T, StartsSection: true),
+        new(L.Text("文件"), L.Text("快速启动…"), QuickLaunchAsync, Key: VirtualKey.P),
+        new(L.Text("文件"), L.Text("关闭标签"), () => { if (current is {IsWorking:false} s) Close(s); return Task.CompletedTask; }, true, StartsSection: true),
+        new(L.Text("文件"), L.Text("恢复上次关闭的标签"), RestoreAsync, Key: VirtualKey.T, Modifiers: CtrlShift),
+        new(L.Text("文件"), L.Text("工作区集合…"), WorkspacesAsync),
+        new(L.Text("文件"), L.Text("外部编辑器与比较工具…"), async () => { await Views.ExternalTools.ConfigureAsync(frame.XamlRoot); }, StartsSection: true),
+        new(L.Text("文件"), L.Text("管理自定义操作…"), () => Views.CustomActionsDialog.ManageAsync(frame.XamlRoot, current?.Repository)),
+        new(L.Text("文件"), L.Text("仓库 SSH 与签名设置…"), () => current!.SettingsAsync(), true),
+        new(L.Text("文件"), L.Text("GitHub 账户…"), () => current!.ShowToolAsync("GitHub 账户"), true),
+        new(L.Text("文件"), L.Text("偏好设置…"), PreferencesAsync, StartsSection: true),
+        new(L.Text("文件"), L.Text("检查更新…"), CheckForUpdatesAsync),
+        new(L.Text("文件"), L.Text("退出"), () => { Close(); return Task.CompletedTask; }, StartsSection: true),
+        new(L.Text("视图"), L.Text("本地更改"), () => current!.ShowAsync("changes"), true, VirtualKey.Number1, WorktreeOnly: true),
+        new(L.Text("视图"), L.Text("提交历史"), () => current!.ShowAsync("history"), true, VirtualKey.Number2),
+        new(L.Text("视图"), L.Text("定位 HEAD"), () => current!.ShowHeadAsync(), true, StartsSection: true),
+        new(L.Text("视图"), L.Text("提交图筛选…"), () => current!.GraphOptionsAsync(), true),
+        new(L.Text("视图"), L.Text("展开或收起提交详情"), () => current!.ToggleDetailsAsync(), true, VirtualKey.D, CtrlShift),
+        new(L.Text("视图"), L.Text("引用日志"), () => current!.ShowAsync("reflog"), true, StartsSection: true),
+        new(L.Text("视图"), L.Text("已忽略的文件"), () => current!.ShowAsync("ignored"), true, WorktreeOnly:true),
+        new(L.Text("视图"), L.Text("切换引用日志或忽略文件"), () => current!.ToggleAuxiliaryViewAsync(), true, (VirtualKey)0xBE, CtrlShift),
+        new(L.Text("视图"), L.Text("操作记录…"), ActivityAsync, StartsSection: true),
+        new(L.Text("视图"), L.Text("Git 命令记录…"), () =>
         {
             var logs = FluentGit.Core.GitDiagnostics.Snapshot();
-            if (logs.Count == 0) return NoticeAsync("Git 命令记录", Settings.TraceGit ? "运行 Git 操作后，记录会出现在这里。" : "请在偏好设置中开启 Git 命令记录。");
-            return NoticeAsync("Git 命令记录", new ListView { MaxHeight = 410,
-                ItemsSource = logs.Select(e => $"{e.Started:HH:mm:ss}   {e.Command}    {e.Duration.TotalMilliseconds:N0} ms    退出码 {e.ExitCode}    {Path.GetFileName(e.Directory)}").ToArray() });
+            if (logs.Count == 0) return NoticeAsync(L.Text("Git 命令记录"), Settings.TraceGit ? L.Text("运行 Git 操作后，记录会出现在这里。") : L.Text("请在偏好设置中开启 Git 命令记录。"));
+            return NoticeAsync(L.Text("Git 命令记录"), new ListView { MaxHeight = 410,
+                ItemsSource = logs.Select(e => L.Format($"{e.Started:HH:mm:ss}   {e.Command}    {e.Duration.TotalMilliseconds:N0} ms    退出码 {e.ExitCode}    {Path.GetFileName(e.Directory)}")).ToArray() });
         }),
-        new("仓库", "刷新", () => current!.RefreshSafelyAsync(), true),
-        new("仓库", "运行自定义操作…", () => current!.CustomActionsAsync(), true),
-        new("仓库", "获取…", () => current!.FetchSelectedAsync(), true, VirtualKey.F, CtrlShift),
-        new("仓库", "拉取…", () => current!.SyncAsync(false), true, VirtualKey.L, CtrlShift, true),
-        new("仓库", "推送…", () => current!.SyncAsync(true), true, VirtualKey.P, CtrlShift),
-        new("仓库", "储藏更改…", () => current!.StashAsync(), true, VirtualKey.H, CtrlShift, true),
-        new("仓库", "新建分支…", () => current!.NewBranchAsync(), true, VirtualKey.B, CtrlShift),
-        new("仓库", "新建标签…", () => current!.NewTagAsync(), true, VirtualKey.G, CtrlShift),
-        new("仓库", "管理工作树…", () => current!.WorktreesAsync(), true),
-        new("仓库", "应用补丁文件…", () => current!.ApplyPatchAsync(false), true, WorktreeOnly:true),
-        new("仓库", "粘贴并检查补丁…", () => current!.ApplyPatchAsync(true), true, VirtualKey.V, WorktreeOnly:true),
-        new("仓库", "二分查找…", () => current!.BisectAsync(), true, WorktreeOnly:true),
-        new("仓库", "比较版本…", () => current!.CompareHeadAsync(), true),
-        new("仓库", "交互式变基…", () => current!.RebaseAsync(), true, WorktreeOnly:true),
-        new("仓库", "子模块与扩展", () => current!.ShowAsync("tools"), true),
-        new("仓库", "仓库统计", () => current!.ShowAsync("summary"), true),
-        new("仓库", "文件大小分布", () => current!.ShowAsync("sizes"), true),
-        new("仓库", "性能测量", () => current!.ShowAsync("benchmark"), true),
-        new("仓库", "复制仓库路径", () => CopyPath(current!), true),
-        new("仓库", "在资源管理器中打开", () => OpenFolderOrTerminalAsync(current!, false), true, VirtualKey.O, CtrlAlt),
-        new("仓库", "在终端中打开", () => OpenFolderOrTerminalAsync(current!, true), true, VirtualKey.T, CtrlAlt),
-        new("仓库", "仓库设置…", () => current!.SettingsAsync(), true),
-        new("窗口", "上一个标签", () => CycleAsync(-1), Key: VirtualKey.PageUp),
-        new("窗口", "下一个标签", () => CycleAsync(1), Key: VirtualKey.PageDown),
-        new("窗口", "切换标签栏方向", () => { Settings.VerticalTabs = !Settings.VerticalTabs; DockTabs(); Settings.Save(); return Task.CompletedTask; }),
-        new("窗口", "切换明暗主题", () => { Settings.Theme = Chrome.IsDark ? "浅色" : "深色"; ApplyAppearance(); Settings.Save(); return Task.CompletedTask; }),
-        new("窗口", "放大工作区", () => SetZoomAsync(Settings.Zoom + 10), Key: VirtualKey.Add),
-        new("窗口", "缩小工作区", () => SetZoomAsync(Settings.Zoom - 10), Key: VirtualKey.Subtract),
-        new("窗口", "还原缩放", () => SetZoomAsync(100), Key: VirtualKey.Number0),
-        new("帮助", "关于 FluentGit", () => NoticeAsync("FluentGit", "Windows x64 · WinUI 3\nGit 操作使用本机 Git for Windows。\n使用 Ctrl+P 可搜索命令、引用及最近仓库。"))
+        new(L.Text("仓库"), L.Text("刷新"), () => current!.RefreshSafelyAsync(), true),
+        new(L.Text("仓库"), L.Text("获取…"), () => current!.FetchSelectedAsync(), true, VirtualKey.F, CtrlShift, StartsSection: true),
+        new(L.Text("仓库"), L.Text("拉取…"), () => current!.SyncAsync(false), true, VirtualKey.L, CtrlShift, true),
+        new(L.Text("仓库"), L.Text("推送…"), () => current!.SyncAsync(true), true, VirtualKey.P, CtrlShift),
+        new(L.Text("仓库"), L.Text("储藏更改…"), () => current!.StashAsync(), true, VirtualKey.H, CtrlShift, true, StartsSection: true),
+        new(L.Text("仓库"), L.Text("新建分支…"), () => current!.NewBranchAsync(), true, VirtualKey.B, CtrlShift, StartsSection: true),
+        new(L.Text("仓库"), L.Text("新建标签…"), () => current!.NewTagAsync(), true, VirtualKey.G, CtrlShift),
+        new(L.Text("仓库"), L.Text("管理工作树…"), () => current!.WorktreesAsync(), true),
+        new(L.Text("仓库"), L.Text("应用补丁文件…"), () => current!.ApplyPatchAsync(false), true, WorktreeOnly:true, StartsSection: true),
+        new(L.Text("仓库"), L.Text("粘贴并检查补丁…"), () => current!.ApplyPatchAsync(true), true, VirtualKey.V, WorktreeOnly:true),
+        new(L.Text("仓库"), L.Text("二分查找…"), () => current!.BisectAsync(), true, WorktreeOnly:true, StartsSection: true),
+        new(L.Text("仓库"), L.Text("比较版本…"), () => current!.CompareHeadAsync(), true),
+        new(L.Text("仓库"), L.Text("交互式变基…"), () => current!.RebaseAsync(), true, WorktreeOnly:true),
+        new(L.Text("仓库"), L.Text("子模块与扩展"), () => current!.ShowAsync("tools"), true, StartsSection: true),
+        new(L.Text("仓库"), L.Text("运行自定义操作…"), () => current!.CustomActionsAsync(), true),
+        new(L.Text("仓库"), L.Text("仓库统计"), () => current!.ShowAsync("summary"), true, StartsSection: true),
+        new(L.Text("仓库"), L.Text("文件大小分布"), () => current!.ShowAsync("sizes"), true),
+        new(L.Text("仓库"), L.Text("性能测量"), () => current!.ShowAsync("benchmark"), true),
+        new(L.Text("仓库"), L.Text("复制仓库路径"), () => CopyPath(current!), true, StartsSection: true),
+        new(L.Text("仓库"), L.Text("在资源管理器中打开"), () => OpenFolderOrTerminalAsync(current!, false), true, VirtualKey.O, CtrlAlt),
+        new(L.Text("仓库"), L.Text("在终端中打开"), () => OpenFolderOrTerminalAsync(current!, true), true, VirtualKey.T, CtrlAlt),
+        new(L.Text("仓库"), L.Text("仓库设置…"), () => current!.SettingsAsync(), true, StartsSection: true),
+        new(L.Text("窗口"), L.Text("上一个标签"), () => CycleAsync(-1), Key: VirtualKey.PageUp),
+        new(L.Text("窗口"), L.Text("下一个标签"), () => CycleAsync(1), Key: VirtualKey.PageDown),
+        new(L.Text("窗口"), L.Text("顶部标签栏"), () => SetTabPosition(false), VerticalPosition: false, StartsSection: true),
+        new(L.Text("窗口"), L.Text("左侧仓库栏"), () => SetTabPosition(true), VerticalPosition: true),
+        new(L.Text("窗口"), L.Text("切换明暗主题"), () => { Settings.Theme = Chrome.IsDark ? "浅色" : "深色"; ApplyAppearance(); Settings.Save(); return Task.CompletedTask; }),
+        new(L.Text("窗口"), L.Text("放大工作区"), () => SetZoomAsync(Settings.Zoom + 10), Key: VirtualKey.Add, StartsSection: true),
+        new(L.Text("窗口"), L.Text("缩小工作区"), () => SetZoomAsync(Settings.Zoom - 10), Key: VirtualKey.Subtract),
+        new(L.Text("窗口"), L.Text("还原缩放"), () => SetZoomAsync(100), Key: VirtualKey.Number0),
+        new(L.Text("帮助"), L.Text("关于 FluentGit"), () => NoticeAsync("FluentGit", L.Text("Windows x64 · WinUI 3\nGit 操作使用本机 Git for Windows。\n使用 Ctrl+P 可搜索命令、引用及最近仓库。")))
     ];
 
     private void BuildMenus()
@@ -88,7 +90,15 @@ internal sealed partial class MainWindow
             var menu = new MenuBarItem { Title = group.Key };
             foreach (var cmd in group)
             {
-                var item = Item(cmd.Text, () => RunAsync(cmd.Text, cmd.Execute));
+                if (cmd.StartsSection && menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
+                MenuFlyoutItem item;
+                if (cmd.VerticalPosition.HasValue)
+                {
+                    var choice = new RadioMenuFlyoutItem { Text = cmd.Text, GroupName = "RepositoryTabPosition" };
+                    choice.Click += async (_, _) => await RunAsync(cmd.Text, cmd.Execute);
+                    item = choice;
+                }
+                else item = Item(cmd.Text, () => RunAsync(cmd.Text, cmd.Execute));
                 if (cmd.Key != VirtualKey.None)
                     item.KeyboardAcceleratorTextOverride = (cmd.Modifiers == CtrlShift ? "Ctrl+Shift+" : cmd.Modifiers == CtrlAlt ? "Ctrl+Alt+" : "Ctrl+") +
                         (cmd.Key == (VirtualKey)0xBE ? "." : cmd.Key is >= VirtualKey.Number0 and <= VirtualKey.Number9 ? ((int)cmd.Key - (int)VirtualKey.Number0).ToString() : cmd.Key.ToString());
@@ -97,7 +107,14 @@ internal sealed partial class MainWindow
             menuBar.Items.Add(menu);
         }
     }
-    private void UpdateMenus() { foreach (var (item, cmd) in menuItems) item.IsEnabled = Available(cmd); }
+    private void UpdateMenus()
+    {
+        foreach (var (item, cmd) in menuItems)
+        {
+            item.IsEnabled = Available(cmd);
+            if (item is RadioMenuFlyoutItem choice) choice.IsChecked = cmd.VerticalPosition == Settings.VerticalTabs;
+        }
+    }
     private bool DialogIsOpen() => frame.XamlRoot != null && VisualTreeHelper.GetOpenPopupsForXamlRoot(frame.XamlRoot).Any(p => p.Child is ContentDialog || p.Child is not null && ContainsDialog(p.Child));
     private static bool ContainsDialog(DependencyObject el)
     {
@@ -117,13 +134,13 @@ internal sealed partial class MainWindow
         XamlRoot = frame.XamlRoot,
         Title = title,
         Content = content,
-        CloseButtonText = "关闭",
+        CloseButtonText = L.Text("关闭"),
         RequestedTheme = frame.ActualTheme
     }.ShowAsync();
     private async Task RestoreAsync()
     {
         if (closedTabs.TryPop(out var path)) await OpenAsync(path);
-        else status.Text = "没有已关闭的标签";
+        else status.Text = L.Text("没有已关闭的标签");
     }
     private Task CycleAsync(int step)
     {
@@ -146,16 +163,37 @@ internal sealed partial class MainWindow
     private void AttachTabMenu(Button button, RepositoryPage s)
     {
         var menu = new MenuFlyout();
-        menu.Items.Add(Item("复制仓库路径", () => CopyPath(s)));
-        menu.Items.Add(Item("在资源管理器中打开", () => RunAsync("打开目录", () => OpenFolderOrTerminalAsync(s, false))));
-        menu.Items.Add(Item("在终端中打开", () => RunAsync("打开终端", () => OpenFolderOrTerminalAsync(s, true))));
-        menu.Items.Add(Item("关闭其他标签", () => { foreach (var other in sessions.Where(x => x != s && !x.IsWorking).ToArray()) Close(other); return Task.CompletedTask; }));
+        menu.Items.Add(Item(L.Text("复制仓库路径"), () => CopyPath(s)));
+        menu.Items.Add(Item(L.Text("在资源管理器中打开"), () => RunAsync(L.Text("打开目录"), () => OpenFolderOrTerminalAsync(s, false))));
+        menu.Items.Add(Item(L.Text("在终端中打开"), () => RunAsync(L.Text("打开终端"), () => OpenFolderOrTerminalAsync(s, true))));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(Item(L.Text("关闭其他标签"), () => { foreach (var other in sessions.Where(x => x != s && !x.IsWorking).ToArray()) Close(other); return Task.CompletedTask; }));
         button.ContextFlyout = menu;
         button.PointerPressed += (_, e) => { if (e.GetCurrentPoint(button).Properties.IsMiddleButtonPressed && !s.IsWorking) { e.Handled = true; Close(s); } };
+    }
+    private Task SetTabPosition(bool vertical)
+    {
+        if (Settings.VerticalTabs != vertical)
+        {
+            Settings.VerticalTabs = vertical;
+            DockTabs();
+            Settings.Save();
+        }
+        return Task.CompletedTask;
     }
     private void DockTabs()
     {
         bool vertical = Settings.VerticalTabs;
+        var owner = vertical ? workspaceHost : frame;
+        if (owner.Children.Contains(tabs)) return;
+        string action = vertical ? L.Text("切换到顶部标签栏") : L.Text("切换到左侧仓库栏");
+        Chrome.Name(tabPosition, action);
+        ToolTipService.SetToolTip(tabPosition, action);
+        var stripe = new Border { Background = Brush(Muted) };
+        if (vertical) { stripe.Height = 3; stripe.VerticalAlignment = VerticalAlignment.Top; }
+        else { stripe.Width = 4; stripe.HorizontalAlignment = HorizontalAlignment.Left; }
+        tabPosition.Content = new Border { Width = 17, Height = 14, BorderThickness = new(1),
+            BorderBrush = Brush(Muted), CornerRadius = new(2), Padding = new(1), Child = stripe };
         tabList.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
         tabList.VerticalAlignment = vertical ? VerticalAlignment.Top : VerticalAlignment.Center;
         tabs.Width = vertical ? 180 : double.NaN;
@@ -167,12 +205,12 @@ internal sealed partial class MainWindow
         Grid.SetColumn(openTab, vertical ? 0 : 1);
         openTab.HorizontalAlignment = vertical ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         Grid.SetColumnSpan(tabScroll, vertical ? 2 : 1);
-        tabScroll.HorizontalScrollBarVisibility = vertical ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
+        tabScroll.HorizontalScrollBarVisibility = vertical ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         tabScroll.VerticalScrollBarVisibility = vertical ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-        var owner = vertical ? workspaceHost : frame;
         var other = vertical ? frame : workspaceHost;
         if (other.Children.Contains(tabs)) other.Children.Remove(tabs);
-        if (!owner.Children.Contains(tabs)) Place(owner, tabs, vertical ? 0 : 1);
+        Place(owner, tabs, vertical ? 0 : 1);
+        DrawTabs();
     }
     private void UpdateZoom()
     {
@@ -188,8 +226,9 @@ internal sealed partial class MainWindow
     }
     private void ApplyPalette()
     {
-        Chrome.UseDark(frame.ActualTheme == ElementTheme.Dark);
-        if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
-            AppWindow.TitleBar.ButtonForegroundColor = Brush(Ink).Color;
+        Chrome.ApplyColors(frame.ActualTheme == ElementTheme.Dark,
+            Chrome.TryAccent(Settings.AccentColor, out var custom) ? custom : SystemAccent);
+        if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported() && AppWindow?.TitleBar is { } titleBar)
+            titleBar.ButtonForegroundColor = Brush(Ink).Color;
     }
 }

@@ -10,6 +10,10 @@ FluentGit 是一个面向 Windows x64 的原生 WinUI 3 Git 客户端。它调�
 
 ## 主要工作流
 
+文件树在语法高亮准备好后显示文件，支持 C/C++、C#、Python、JavaScript、XML 等常用语言。注释、关键字和字符串会随明暗主题换色。“文件 → 偏好设置”提供三组独立的字体和字号：界面、文件树代码、提交差异。界面字号可在 10–24 之间调节，保留标题和辅助文字的层级。提交差异的设置同时适用于统一与并排视图。
+
+标题栏左侧的布局按钮可在顶部标签栏和左侧仓库栏之间切换，也可在“窗口”菜单中直接选择位置。“文件 → 偏好设置 → 强调色”支持跟随 Windows、选择预设颜色，或通过色谱和 `#RRGGBB` 输入自定义颜色。窗口恢复时按仓库变化更新，按 F5 可手动刷新。
+
 | 入口 | 操作 |
 | --- | --- |
 | 提交历史 | 浏览提交拓扑，按说明、作者、路径、引用或哈希搜索。选中提交可查看更改文件、统一或并排差异及图片前后版本。 |
@@ -49,6 +53,16 @@ Git LFS 和 Git-flow 使用相应的本地扩展。提交签名使用本机的�
 | F5 | 刷新当前仓库 |
 | Ctrl+W | 关闭当前仓库标签 |
 | Ctrl+Shift+T / Ctrl+PgUp / Ctrl+PgDn | 恢复关闭的标签 / 上一个标签 / 下一个标签 |
+
+## Windows x64 安装版
+
+双击 `FluentGit-*-win-x64-setup.msi` 开始安装。看到“FluentGit 已安装”后，保留“启动 FluentGit”并点击“完成”即可打开主窗口。以后可直接从开始菜单打开 FluentGit，在 Windows 的“已安装的应用”中可以卸载。安装包内含 .NET 和 WinUI 运行时，Git 操作使用本机的 Git for Windows。
+
+“文件 → 偏好设置”提供简体中文和 English，应用后重新打开 FluentGit 即可切换。点击“恢复默认设置”后可以检查各项设置，再选择应用或取消。工作区集合和仓库记录独立保存。
+
+“文件 → 检查更新”会查询 [FluentGit 的 GitHub Releases](https://github.com/doublemarkpro/FluentGit/releases/latest)，并比较当前版本与最新正式版。有更新时可打开对应发布页下载安装包。
+
+在 Windows 上使用 PowerShell 7.3 或更新版本，从项目根目录运行 `./packaging/Build-Installer.ps1` 可生成 MSI 和同名 SHA256 校验文件，默认输出至 `artifacts`。
 
 ## 构建与验证
 

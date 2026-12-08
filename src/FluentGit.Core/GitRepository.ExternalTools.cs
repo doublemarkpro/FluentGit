@@ -8,7 +8,7 @@ public sealed partial class GitRepository
     {
         var status = await StatusAsync(cancellationToken).ConfigureAwait(false);
         if (!status.Files.Contains(file) || file.Conflict || !(staged ? file.Staged : file.Unstaged))
-            throw new InvalidOperationException("文件状态已经改变。请重新选择要对比的文件。");
+            throw new InvalidOperationException(L.Text("文件状态已经改变。请重新选择要对比的文件。"));
         var selected = await ToolNameAsync(tool, false, cancellationToken).ConfigureAwait(false);
         var args = new List<string> { "difftool", "--no-prompt", "--trust-exit-code", $"--tool={selected}" };
         var untracked = file.IndexStatus == '?';
@@ -40,7 +40,7 @@ public sealed partial class GitRepository
         => WriteAsync(async () =>
         {
             var files = (await StatusAsync(cancellationToken).ConfigureAwait(false)).Files;
-            if (!files.Any(f => f.Path == path && f.Conflict)) throw new InvalidOperationException("此文件已无待解决的冲突。");
+            if (!files.Any(f => f.Path == path && f.Conflict)) throw new InvalidOperationException(L.Text("此文件已无待解决的冲突。"));
             var selected = await ToolNameAsync(tool, true, cancellationToken).ConfigureAwait(false);
             await ReadAsync(["mergetool", "--no-prompt", $"--tool={selected}", "--", path], cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
@@ -49,7 +49,7 @@ public sealed partial class GitRepository
     {
         if (string.IsNullOrWhiteSpace(name)) return;
         if (!char.IsAsciiLetterOrDigit(name[0]) || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_' or '+')))
-            throw new ArgumentException("请输入 Git 工具名称，例如 meld 或 kdiff3。");
+            throw new ArgumentException(L.Text("请输入 Git 工具名称，例如 meld 或 kdiff3。"));
     }
 
     private async Task<string> ToolNameAsync(string? name, bool merge, CancellationToken token)
@@ -64,7 +64,7 @@ public sealed partial class GitRepository
             }
         }
         if (string.IsNullOrWhiteSpace(name))
-            throw new InvalidOperationException($"请在 FluentGit 的外部工具设置中选择工具，或设置 Git 的 {(merge ? "merge.tool" : "diff.tool")}。");
+            throw new InvalidOperationException(L.Format($"请在 FluentGit 的外部工具设置中选择工具，或设置 Git 的 {(merge ? "merge.tool" : "diff.tool")}。"));
         ValidateToolName(name);
         return name;
     }
@@ -73,10 +73,10 @@ public sealed partial class GitRepository
         CancellationToken cancellationToken = default)
     {
         var entry = Fields(await ReadAsync(["ls-tree", "-z", RefArgument(revision), "--", path], cancellationToken).ConfigureAwait(false));
-        if (entry.Length != 1) throw new InvalidOperationException("此版本没有此文件。");
+        if (entry.Length != 1) throw new InvalidOperationException(L.Text("此版本没有此文件。"));
         var tab = entry[0].IndexOf('\t');
         var meta = entry[0][..tab].Split(' ');
-        if (meta[1] != "blob" || entry[0][(tab + 1)..] != path) throw new InvalidOperationException("请选择一个文件。");
+        if (meta[1] != "blob" || entry[0][(tab + 1)..] != path) throw new InvalidOperationException(L.Text("请选择一个文件。"));
         var directory = Directory.CreateDirectory(Path.Combine(cacheDirectory, meta[2])).FullName;
         var original = Path.GetFileName(path);
         var name = new string(original.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).TrimEnd('.', ' ');

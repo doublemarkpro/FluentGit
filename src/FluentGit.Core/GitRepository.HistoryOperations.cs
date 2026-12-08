@@ -36,9 +36,9 @@ public sealed partial class GitRepository
         => WriteAsync(async () =>
         {
             RequireWorkingTree();
-            if (IsBisecting) throw new InvalidOperationException("二分查找已开始。");
+            if (IsBisecting) throw new InvalidOperationException(L.Text("二分查找已开始。"));
             var hashes = await Task.WhenAll(ResolveCommitAsync(good, token), ResolveCommitAsync(bad, token)).ConfigureAwait(false);
-            if (hashes[0] == hashes[1]) throw new ArgumentException("正常与异常版本必须不同。");
+            if (hashes[0] == hashes[1]) throw new ArgumentException(L.Text("正常与异常版本必须不同。"));
             await ReadAsync(["bisect", "start", hashes[1], hashes[0], "--"], token).ConfigureAwait(false);
         }, token);
 
@@ -50,7 +50,7 @@ public sealed partial class GitRepository
         await WriteAsync(async () =>
         {
             if (!IsBisecting || await ResolveCommitAsync("HEAD", token).ConfigureAwait(false) != expectedHead)
-                throw new InvalidOperationException("待测试版本已经改变，请重新查看当前提交。");
+                throw new InvalidOperationException(L.Text("待测试版本已经改变，请重新查看当前提交。"));
             var response = await GitProcess.RunAsync(Root, ["bisect", action, RefArgument(expectedHead)], token).ConfigureAwait(false);
             // Git returns 2 if skipped commits leave multiple possible first-bad candidates.
             if (response.ExitCode != 2) response.EnsureSuccess();

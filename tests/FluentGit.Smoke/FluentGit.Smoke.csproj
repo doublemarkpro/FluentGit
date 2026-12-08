@@ -8,5 +8,10 @@
   <ItemGroup>
     <ProjectReference Include="../../src/FluentGit.Core/FluentGit.Core.csproj" />
     <Compile Include="../../src/FluentGit/Views/ChangesDiff.cs" Link="ChangesDiff.cs" />
+    <Compile Include="../../src/FluentGit/Views/SourceHighlighting.cs" Link="SourceHighlighting.cs" />
+    <PackageReference Include="TextMateSharp.Grammars" Version="3.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="FluentGit.Core.LocalizedText" Alias="L" />
   </ItemGroup>
 </Project>

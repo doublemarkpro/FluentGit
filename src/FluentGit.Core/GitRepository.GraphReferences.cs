@@ -19,7 +19,7 @@ public sealed partial class GitRepository
             {
                 if (!(name.StartsWith("refs/heads/", StringComparison.Ordinal) || name.StartsWith("refs/remotes/", StringComparison.Ordinal) ||
                     name.StartsWith("refs/tags/", StringComparison.Ordinal)) || name.Contains('\0') || name.Contains('\n'))
-                    throw new ArgumentException("无效的图表引用名称。", nameof(visibility));
+                    throw new ArgumentException(L.Text("无效的图表引用名称。"), nameof(visibility));
                 // Store independent multivars: changing one ref never overwrites an unrelated preference.
                 string[] command = visible ? ["config", "--file", GraphFilterFile, "--fixed-value", "--unset-all", GraphHiddenRefKey, name] :
                     ["config", "--file", GraphFilterFile, "--fixed-value", "--replace-all", GraphHiddenRefKey, name, name];

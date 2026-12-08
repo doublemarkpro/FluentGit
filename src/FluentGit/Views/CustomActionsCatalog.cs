@@ -13,7 +13,7 @@ internal static class CustomActionsCatalog
     {
         if (!File.Exists(FileName)) return [];
         return JsonSerializer.Deserialize<List<CustomActionDefinition>>(File.ReadAllText(FileName))
-            ?? throw new InvalidDataException("无法读取自定义操作设置。");
+            ?? throw new InvalidDataException(L.Text("无法读取自定义操作设置。"));
     }
 
     internal static void Update(CustomActionDefinition action, bool remove)

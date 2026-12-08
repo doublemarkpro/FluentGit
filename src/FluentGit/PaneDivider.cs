@@ -11,7 +11,7 @@ internal sealed class PaneDivider : ContentControl
     internal PaneDivider(Grid host, bool columns, string name, Func<double> readSize, Action<double> resize)
     {
         Chrome.Name(this, name);
-        ToolTipService.SetToolTip(this, name + "（拖动或使用方向键）");
+        ToolTipService.SetToolTip(this, name + L.Text("（拖动或使用方向键）"));
         IsTabStop = true;
         Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         var handle = new Border { Background = Background };

@@ -68,7 +68,7 @@ internal sealed class HistoryGraph
 }
 
 [Bindable]
-public sealed class HistoryGraphRow
+public sealed class HistoryGraphRow : System.ComponentModel.INotifyPropertyChanged
 {
     private readonly IReadOnlyDictionary<int, PathGeometry> _lines;
     private readonly int _color;
@@ -95,8 +95,14 @@ public sealed class HistoryGraphRow
     public double NodeLeft { get; }
     internal double LaneWidth { get; }
     public double GraphWidth { get; internal set; }
-    public Visibility AuthorVisibility { get; internal set; }
-    public Visibility DateVisibility { get; internal set; }
+    public Visibility AuthorVisibility { get; private set; }
+    public Visibility DateVisibility { get; private set; }
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    internal void SetColumns(Visibility author, Visibility date)
+    {
+        if (AuthorVisibility != author) { AuthorVisibility = author; PropertyChanged?.Invoke(this, new(nameof(AuthorVisibility))); }
+        if (DateVisibility != date) { DateVisibility = date; PropertyChanged?.Invoke(this, new(nameof(DateVisibility))); }
+    }
     public Brush NodeBrush => HistoryVisuals.BranchBrushes[_color];
     public Brush Branch0 => HistoryVisuals.BranchBrushes[0];
     public Brush Branch1 => HistoryVisuals.BranchBrushes[1];

@@ -12,16 +12,16 @@ internal sealed class ChangesConflictDialog : ContentDialog
     private readonly StackPanel _editor = new() { Spacing = 7 };
     private readonly TextBox _left = CodeBox(true), _right = CodeBox(true), _base = CodeBox(true);
     private readonly TextBox _result = CodeBox(false), _preview = CodeBox(true);
-    private readonly Expander _basePanel = new() { Header = "共同基线", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Button _takeBase = new() { Content = "采用基线" };
+    private readonly Expander _basePanel = new() { Header = L.Text("共同基线"), HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _takeBase = new() { Content = L.Text("采用基线") };
     private bool _selecting;
 
     internal ChangesConflictDialog(XamlRoot root, string path, ChangesConflict file)
     {
         XamlRoot = root;
-        Title = "解决文件冲突";
-        PrimaryButtonText = "保存并暂存";
-        CloseButtonText = "取消";
+        Title = L.Text("解决文件冲突");
+        PrimaryButtonText = L.Text("保存并暂存");
+        CloseButtonText = L.Text("取消");
         IsPrimaryButtonEnabled = false;
         Resources["ContentDialogMaxWidth"] = 820d;
         _file = file;
@@ -29,8 +29,8 @@ internal sealed class ChangesConflictDialog : ContentDialog
         var name = new TextBlock { Text = path, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         body.Children.Add(name);
         var nav = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        for (var i = 0; i < file.Blocks.Count; i++) _blocks.Items.Add($"冲突区块 {i + 1}");
-        var previewButton = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "预览整个文件" };
+        for (var i = 0; i < file.Blocks.Count; i++) _blocks.Items.Add(L.Format($"冲突区块 {i + 1}"));
+        var previewButton = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = L.Text("预览整个文件") };
         nav.Children.Add(_blocks); nav.Children.Add(_progress); nav.Children.Add(previewButton);
         body.Children.Add(nav);
         body.Children.Add(_editor);
@@ -44,14 +44,14 @@ internal sealed class ChangesConflictDialog : ContentDialog
         _basePanel.Content = _base;
         _editor.Children.Add(_basePanel);
         var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        Add("采用 ours", block => block.Ours);
-        Add("采用 theirs", block => block.Theirs);
-        Add("保留两侧", block => block.Ours + block.Theirs);
+        Add(L.Text("采用 ours"), block => block.Ours);
+        Add(L.Text("采用 theirs"), block => block.Theirs);
+        Add(L.Text("保留两侧"), block => block.Ours + block.Theirs);
         _takeBase.Click += (_, _) => Choose(Active.Ancestor ?? "");
         choices.Children.Add(_takeBase);
         _editor.Children.Add(choices);
-        _editor.Children.Add(Labeled("区块结果", _result));
-        _result.PlaceholderText = "选择一个版本，或在此输入合并结果";
+        _editor.Children.Add(Labeled(L.Text("区块结果"), _result));
+        _result.PlaceholderText = L.Text("选择一个版本，或在此输入合并结果");
         _preview.Visibility = Visibility.Collapsed;
         _preview.Height = 280;
         body.Children.Add(_preview);
@@ -88,7 +88,7 @@ internal sealed class ChangesConflictDialog : ContentDialog
     private static StackPanel Labeled(string label, UIElement element)
     {
         var stack = new StackPanel { Spacing = 4 };
-        stack.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = ChangesPalette.Muted });
+        stack.Children.Add(UiText.AtSize(new TextBlock { Text = label, Foreground = ChangesPalette.Muted }, 12));
         stack.Children.Add(element);
         return stack;
     }
@@ -120,7 +120,7 @@ internal sealed class ChangesConflictDialog : ContentDialog
     private void UpdateProgress()
     {
         var resolved = _file.Blocks.Count(b => b.Resolution is not null);
-        _progress.Text = $"已解决 {resolved} / {_file.Blocks.Count}";
+        _progress.Text = L.Format($"已解决 {resolved} / {_file.Blocks.Count}");
         IsPrimaryButtonEnabled = resolved == _file.Blocks.Count;
     }
 }

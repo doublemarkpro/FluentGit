@@ -16,33 +16,33 @@ internal static partial class CustomActionsDialog
             var rows = new ListView { ItemsSource = actions.Select(Description).ToList(), MaxHeight = 320, MinHeight = 70,
                 SelectedIndex = actions.Count > 0 ? 0 : -1 };
             var body = Panel(root);
-            if (actions.Count == 0) body.Children.Add(new TextBlock { Text = "尚未配置自定义操作。" });
+            if (actions.Count == 0) body.Children.Add(new TextBlock { Text = L.Text("尚未配置自定义操作。") });
             else body.Children.Add(rows);
-            var dialog = new ContentDialog { XamlRoot = root, Title = "管理自定义操作", Content = body,
-                PrimaryButtonText = "编辑", SecondaryButtonText = "新增", CloseButtonText = "关闭", IsPrimaryButtonEnabled = actions.Count > 0 };
+            var dialog = new ContentDialog { XamlRoot = root, Title = L.Text("管理自定义操作"), Content = body,
+                PrimaryButtonText = L.Text("编辑"), SecondaryButtonText = L.Text("添加"), CloseButtonText = L.Text("关闭"), IsPrimaryButtonEnabled = actions.Count > 0 };
             Func<Task>? follow = null;
             var transfers = new MenuFlyout();
-            var tools = new DropDownButton { Content = "导入、导出与排序", Flyout = transfers };
+            var tools = new DropDownButton { Content = L.Text("导入、导出与排序"), Flyout = transfers };
             body.Children.Add(tools);
-            Command("从 JSON 文件导入…", () => ImportAsync(root, repo, false));
-            Command("导出到 JSON 文件…", () => ExportAsync(root, repo, actions, false), actions.Count > 0);
+            Command(L.Text("从 JSON 文件导入…"), () => ImportAsync(root, repo, false));
+            Command(L.Text("导出到 JSON 文件…"), () => ExportAsync(root, repo, actions, false), actions.Count > 0);
             if (repo is { IsBare: false })
             {
                 transfers.Items.Add(new MenuFlyoutSeparator());
-                Command("导入此仓库的共享操作…", () => ImportAsync(root, repo, true));
-                Command("保存共享操作到此仓库…", () => ExportAsync(root, repo, actions, true), actions.Count > 0);
+                Command(L.Text("导入此仓库的共享操作…"), () => ImportAsync(root, repo, true));
+                Command(L.Text("保存共享操作到此仓库…"), () => ExportAsync(root, repo, actions, true), actions.Count > 0);
             }
             if (actions.Count > 1)
             {
                 transfers.Items.Add(new MenuFlyoutSeparator());
-                Command("上移所选操作", () => Move(-1));
-                Command("下移所选操作", () => Move(1));
+                Command(L.Text("上移所选操作"), () => Move(-1));
+                Command(L.Text("下移所选操作"), () => Move(1));
             }
             var choice = await dialog.ShowAsync();
             if (follow is not null)
             {
                 try { await follow(); }
-                catch (Exception ex) { await new ContentDialog { XamlRoot = root, Title = "操作未完成", Content = ex.Message, CloseButtonText = "关闭" }.ShowAsync(); }
+                catch (Exception ex) { await new ContentDialog { XamlRoot = root, Title = L.Text("操作未完成"), Content = ex.Message, CloseButtonText = L.Text("关闭") }.ShowAsync(); }
                 continue;
             }
             if (choice == ContentDialogResult.None) return;
@@ -65,20 +65,20 @@ internal static partial class CustomActionsDialog
     }
 
     private static string Description(CustomActionDefinition a) =>
-        $"{a.Name} · {(a.ForFile ? "文件" : "仓库")} · {(a.RepositoryRoot is null ? "所有仓库" : "当前仓库")}";
+        $"{a.Name} · {(a.ForFile ? L.Text("文件") : L.Text("仓库"))} · {(a.RepositoryRoot is null ? L.Text("所有仓库") : L.Text("当前仓库"))}";
 
     private static async Task EditAsync(XamlRoot root, GitRepository? repo, CustomActionDefinition? existing)
     {
-        var name = new TextBox { Header = "名称", Text = existing?.Name ?? "", PlaceholderText = "例如：列出工作区更改" };
-        var kind = new ComboBox { Header = "执行方式", ItemsSource = new[] { "Git", "外部程序", "Bash 脚本文件", "Bash 命令" }, SelectedIndex = (int)(existing?.Kind ?? CustomActionKind.Git) };
-        var program = new TextBox { Header = "程序或脚本路径", Text = existing?.Program ?? "" };
-        var browse = new Button { Content = "选择文件…" };
-        var target = new ComboBox { Header = "运行上下文", ItemsSource = new[] { "仓库", "所选文件" }, SelectedIndex = existing?.ForFile == true ? 1 : 0 };
-        var local = new CheckBox { Content = "仅在当前仓库显示", IsEnabled = repo != null, IsChecked = existing?.RepositoryRoot != null };
-        var args = new TextBox { Header = "参数（每行一个，无需加引号）", Text = string.Join("\n", existing?.Arguments ?? []),
+        var name = new TextBox { Header = L.Text("名称"), Text = existing?.Name ?? "", PlaceholderText = L.Text("例如：列出工作区更改") };
+        var kind = new ComboBox { Header = L.Text("执行方式"), ItemsSource = new[] { "Git", L.Text("外部程序"), L.Text("Bash 脚本文件"), L.Text("Bash 命令") }, SelectedIndex = (int)(existing?.Kind ?? CustomActionKind.Git) };
+        var program = new TextBox { Header = L.Text("程序或脚本路径"), Text = existing?.Program ?? "" };
+        var browse = new Button { Content = L.Text("选择文件…") };
+        var target = new ComboBox { Header = L.Text("运行上下文"), ItemsSource = new[] { L.Text("仓库"), L.Text("所选文件") }, SelectedIndex = existing?.ForFile == true ? 1 : 0 };
+        var local = new CheckBox { Content = L.Text("仅在当前仓库显示"), IsEnabled = repo != null, IsChecked = existing?.RepositoryRoot != null };
+        var args = new TextBox { Header = L.Text("参数（每行一个，无需加引号）"), Text = string.Join("\n", existing?.Arguments ?? []),
             PlaceholderText = "status\n--short", AcceptsReturn = true, MinHeight = 68, MaxHeight = 120, FontFamily = new FontFamily("Consolas") };
         var helper = new TextBlock { TextWrapping = TextWrapping.Wrap,
-            Text = "可用变量：${repo:path}、${repo:name}、${file:relative}、${file:path}、${branch}、${sha}。用 ${input} 请求文本，用 ${pick:file} 打开文件选择器。" };
+            Text = L.Text("可用变量：${repo:path}、${repo:name}、${file:relative}、${file:path}、${branch}、${sha}。用 ${input} 请求文本，用 ${pick:file} 打开文件选择器。") };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var body = Panel(root);
         foreach (var child in new UIElement[] { name, kind, program, browse, target, local, args, helper, error }) body.Children.Add(child);
@@ -86,7 +86,7 @@ internal static partial class CustomActionsDialog
         {
             program.Visibility = kind.SelectedIndex == 0 ? Visibility.Collapsed : Visibility.Visible;
             browse.Visibility = kind.SelectedIndex is 1 or 2 ? Visibility.Visible : Visibility.Collapsed;
-            program.Header = kind.SelectedIndex == 3 ? "Bash 命令" : "程序或脚本路径";
+            program.Header = kind.SelectedIndex == 3 ? L.Text("Bash 命令") : L.Text("程序或脚本路径");
             program.AcceptsReturn = kind.SelectedIndex == 3;
             program.MaxHeight = 140;
         }
@@ -96,8 +96,8 @@ internal static partial class CustomActionsDialog
             try { if (await PickFileAsync(root, kind.SelectedIndex == 2 ? ".sh" : ".exe") is { } selected) program.Text = selected; }
             catch (Exception ex) { error.Text = ex.Message; }
         };
-        var dialog = new ContentDialog { XamlRoot = root, Title = existing == null ? "新增自定义操作" : "编辑自定义操作",
-            Content = Scroll(root, body), PrimaryButtonText = "保存", SecondaryButtonText = existing != null ? "删除…" : "", CloseButtonText = "取消" };
+        var dialog = new ContentDialog { XamlRoot = root, Title = existing == null ? L.Text("新增自定义操作") : L.Text("编辑自定义操作"),
+            Content = Scroll(root, body), PrimaryButtonText = L.Text("保存"), SecondaryButtonText = existing != null ? L.Text("删除…") : "", CloseButtonText = L.Text("取消") };
         dialog.PrimaryButtonClick += (_, e) =>
         {
             try
@@ -116,8 +116,8 @@ internal static partial class CustomActionsDialog
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Secondary && existing is not null)
         {
-            var confirm = new ContentDialog { XamlRoot = root, Title = "删除自定义操作？", Content = existing.Name,
-                PrimaryButtonText = "删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close };
+            var confirm = new ContentDialog { XamlRoot = root, Title = L.Text("删除自定义操作？"), Content = existing.Name,
+                PrimaryButtonText = L.Text("删除"), CloseButtonText = L.Text("取消"), DefaultButton = ContentDialogButton.Close };
             if (await confirm.ShowAsync() == ContentDialogResult.Primary) CustomActionsCatalog.Update(existing, true);
         }
     }

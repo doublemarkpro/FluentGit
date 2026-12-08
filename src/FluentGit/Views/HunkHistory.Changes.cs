@@ -18,7 +18,7 @@ public sealed partial class ChangesView
                 lines = _diff.Lines.Where(l => l.Hunk == hunk).ToArray();
             var previous = lines.Where(l => l.OldLine.HasValue).Select(l => l.OldLine!.Value).ToArray();
             var range = previous.Length == 0 ? null : await repo.WorkingLineRangeAsync(file.File, file.Staged, previous.Min(), previous.Max());
-            await HunkHistoryDialog.ShowAsync(XamlRoot, repo, range, "所选范围没有对应的已提交行。可选择更改前的行或包含上下文的区块。");
+            await HunkHistoryDialog.ShowAsync(XamlRoot, repo, range, L.Text("所选范围没有对应的已提交行。可选择更改前的行或包含上下文的区块。"));
         }
         catch (Exception ex) { ShowError(ex); }
     }

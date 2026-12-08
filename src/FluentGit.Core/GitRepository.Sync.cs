@@ -29,7 +29,7 @@ public sealed partial class GitRepository
             {
                 // Pin the lease to the ref value displayed when opening the dialog, even if an automatic fetch intervenes.
                 if (expectedRemoteTip.Length is not (40 or 64) || !expectedRemoteTip.All(char.IsAsciiHexDigit))
-                    throw new ArgumentException("带保护的强制推送需要已获取的远程提交。");
+                    throw new ArgumentException(L.Text("带保护的强制推送需要已获取的远程提交。"));
                 args.Add($"--force-with-lease={destination}:{expectedRemoteTip}");
             }
             args.AddRange(["--", remote, $"{source}:{destination}"]);
@@ -43,7 +43,7 @@ public sealed partial class GitRepository
             var source = await RemoteBranchRefAsync(remote, remoteBranch, cancellationToken).ConfigureAwait(false);
             var status = await StatusAsync(cancellationToken).ConfigureAwait(false);
             if (status.Detached || status.Branch != currentBranch)
-                throw new InvalidOperationException("当前分支已经改变。请重新选择拉取目标。");
+                throw new InvalidOperationException(L.Text("当前分支已经改变。请重新选择拉取目标。"));
             var args = new List<string> { "pull", "--no-edit" };
             args.AddRange(strategy switch
             {
@@ -59,7 +59,7 @@ public sealed partial class GitRepository
     private async Task<string> RemoteBranchRefAsync(string remote, string branch, CancellationToken token)
     {
         if (!Lines(await ReadAsync(["remote"], token).ConfigureAwait(false)).Contains(remote, StringComparer.Ordinal))
-            throw new ArgumentException("请选择此仓库中已配置的远程。");
+            throw new ArgumentException(L.Text("请选择此仓库中已配置的远程。"));
         var destination = "refs/heads/" + RefArgument(branch);
         await ReadAsync(["check-ref-format", destination], token).ConfigureAwait(false);
         return destination;

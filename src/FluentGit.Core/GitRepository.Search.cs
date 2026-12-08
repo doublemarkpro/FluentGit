@@ -17,7 +17,7 @@ public sealed partial class GitRepository
         var hashes = commits.Select(c => c.Hash).ToArray();
         if (hashes.Length == 0 || query.Length == 0) return matches;
         if (hashes.Any(hash => hash.Length is not (40 or 64) || !hash.All(Uri.IsHexDigit)))
-            throw new ArgumentException("无效的提交哈希。", nameof(commits));
+            throw new ArgumentException(L.Text("无效的提交哈希。"), nameof(commits));
 
         // Git writes an empty NUL-delimited field before each header. Paths cannot contain NUL.
         // With rename detection off, both the old and the new path can match the search.

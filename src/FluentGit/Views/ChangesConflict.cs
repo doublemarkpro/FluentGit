@@ -29,7 +29,7 @@ internal sealed class ChangesConflict
         Eol = _text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         Blocks = Parse(_text);
         if (Blocks.Count == 0)
-            throw new InvalidOperationException("文件中没有完整的冲突标记。请检查工作副本后标记为已解决，或选择整个文件版本。");
+            throw new InvalidOperationException(L.Text("文件中没有完整的冲突标记。请检查工作副本后标记为已解决，或选择整个文件版本。"));
         if (file.MergeWithBase is not { } diff3) return;
         var withBase = Parse(diff3);
         foreach (var block in Blocks.Where(b => b.Ancestor is null))
@@ -78,7 +78,7 @@ internal sealed class ChangesConflict
                 }
                 at = next;
             }
-            if (!closed) throw new InvalidOperationException("冲突标记不完整。请检查工作副本中的标记。");
+            if (!closed) throw new InvalidOperationException(L.Text("冲突标记不完整。请检查工作副本中的标记。"));
         }
         return blocks;
     }
@@ -112,7 +112,7 @@ internal sealed class ChangesConflict
     public byte[] ResolvedBytes()
     {
         if (Blocks.Any(b => b.Resolution is null))
-            throw new InvalidOperationException("还有尚未解决的冲突区块。");
+            throw new InvalidOperationException(L.Text("还有尚未解决的冲突区块。"));
         var body = Encoding.UTF8.GetBytes(Preview());
         return _bom ? [.. Encoding.UTF8.Preamble, .. body] : body;
     }

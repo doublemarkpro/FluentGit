@@ -4,7 +4,7 @@ public sealed partial class GitRepository
 {
     private void RequireWorkingTree()
     {
-        if (IsBare) throw new InvalidOperationException("此操作需要工作树。请先打开或创建一个关联工作树。");
+        if (IsBare) throw new InvalidOperationException(L.Text("此操作需要工作树。请先打开或创建一个关联工作树。"));
     }
 
     private async Task<(string Branch, bool Detached, bool HasHead, IReadOnlyList<WorkingFile> Files)> BareStatusAsync(CancellationToken token)

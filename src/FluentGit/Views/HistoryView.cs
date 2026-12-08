@@ -17,7 +17,7 @@ public sealed partial class HistoryView : UserControl
     private bool _includeTags = true, _includeReflog, _firstParent, _activeBranchOnly;
     private bool _searchDiff, _foldDefault;
     private readonly HashSet<string> _foldOverrides = new(StringComparer.Ordinal);
-    private readonly Button _historyTools = Icon("\uE712", "历史导航与操作");
+    private readonly Button _historyTools = Icon("\uE712", L.Text("历史导航与操作"));
     private readonly RowDefinition _detailsRow = new() { Height = new GridLength(1, GridUnitType.Star) };
     private readonly Border _detailsCard;
     private readonly PaneDivider _divider;
@@ -25,17 +25,17 @@ public sealed partial class HistoryView : UserControl
     private CancellationToken _outerToken;
     private CancellationTokenSource? _query, _detailRead, _fileRead;
     private readonly List<GitCommit> _matches = [];
-    private readonly TextBox _search = new() { PlaceholderText = "搜索说明、作者、路径或哈希", MinWidth = 130, Width = 230, Height = 34 };
+    private readonly TextBox _search = new() { PlaceholderText = L.Text("搜索说明、作者、路径或哈希"), MinWidth = 130, Width = 230, Height = 34 };
     private readonly ListView _history = List(HistoryTemplate());
     private readonly TextBlock _scope = Text("", 12, foreground: Muted);
     private readonly TextBlock _count = Text("", 12, foreground: Muted);
-    private readonly TextBlock _empty = Text("尚无提交", 14, foreground: Muted);
-    private readonly Button _more = new() { Content = "加载更多", Padding = new Thickness(8, 1, 8, 1), MinHeight = 24 };
-    private readonly Button _back = Icon("\uE72B", "返回分支历史");
-    private readonly TextBlock _title = Text("提交历史", 26, true);
-    private readonly TextBlock _graphColumn = Text("图", 11, true, Muted);
-    private readonly TextBlock _authorColumn = Text("作者", 11, true, Muted);
-    private readonly TextBlock _dateColumn = Text("日期", 11, true, Muted);
+    private readonly TextBlock _empty = Text(L.Text("尚无提交"), 14, foreground: Muted);
+    private readonly Button _more = new() { Content = L.Text("加载更多"), Padding = new Thickness(8, 1, 8, 1), MinHeight = 24 };
+    private readonly Button _back = Icon("\uE72B", L.Text("返回分支历史"));
+    private readonly TextBlock _title = Text(L.Text("提交历史"), 26, true);
+    private readonly Border _graphColumn = new() { Child = Chrome.Icon(Chrome.BranchGlyph, 14), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+    private readonly TextBlock _authorColumn = Text(L.Text("作者"), 11, true, Muted);
+    private readonly TextBlock _dateColumn = Text(L.Text("日期"), 11, true, Muted);
     private int _readCount;
     private bool _canLoadMore, _isReading, _ignoreSearch;
     private bool? _showAuthor, _showDate;
@@ -55,7 +55,7 @@ public sealed partial class HistoryView : UserControl
         titles.Children.Add(_scope);
         Put(heading, titles, col: 1);
         _search.VerticalAlignment = VerticalAlignment.Center;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_search, "搜索提交");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_search, L.Text("搜索提交"));
         _search.TextChanged += async (_, _) => { if (!_ignoreSearch) await QueryAsync(reset: true, debounce: true); };
         Put(heading, _search, col: 2);
         _historyTools.Click += (_, _) => NavigationMenu().ShowAt(_historyTools);
@@ -67,12 +67,15 @@ public sealed partial class HistoryView : UserControl
         var columns = Grid(Auto, Star(), Auto, Auto, Auto);
         columns.ColumnSpacing = 8;
         _graphColumn.Width = 20;
-        _authorColumn.Width = 88;
-        _dateColumn.Width = 40;
-        var hashColumn = Text("哈希", 11, true, Muted);
-        hashColumn.Width = 76;
+        ((FrameworkElement)_graphColumn.Child).HorizontalAlignment = HorizontalAlignment.Left;
+        Chrome.Name(_graphColumn, L.Text("提交拓扑"));
+        ToolTipService.SetToolTip(_graphColumn, L.Text("提交拓扑：圆点表示提交，连线表示父子关系。"));
+        UiText.SetColumnWidth(_authorColumn, 88);
+        UiText.SetColumnWidth(_dateColumn, 40);
+        var hashColumn = Text(L.Text("哈希"), 11, true, Muted);
+        UiText.SetColumnWidth(hashColumn, 76);
         Put(columns, _graphColumn);
-        Put(columns, Text("提交说明", 11, true, Muted), col: 1);
+        Put(columns, Text(L.Text("提交说明"), 11, true, Muted), col: 1);
         Put(columns, _authorColumn, col: 2);
         Put(columns, hashColumn, col: 3);
         Put(columns, _dateColumn, col: 4);
@@ -109,7 +112,7 @@ public sealed partial class HistoryView : UserControl
         _detailsCard = BuildInspector();
         Put(page, _detailsCard, row: 2);
         var commitsRow = page.RowDefinitions[1];
-        _divider = new PaneDivider(page, false, "调整历史与详情高度", () => commitsRow.ActualHeight, height =>
+        _divider = new PaneDivider(page, false, L.Text("调整历史与详情高度"), () => commitsRow.ActualHeight, height =>
         {
             double total = commitsRow.ActualHeight + _detailsRow.ActualHeight;
             if (total < 160 || _detailsCard.Visibility != Visibility.Visible) return;
@@ -122,6 +125,7 @@ public sealed partial class HistoryView : UserControl
 
         SizeChanged += (_, e) =>
         {
+            if (e.NewSize.Width <= 0) return;
             _search.Width = e.NewSize.Width < 600 ? 160 : 230;
             var author = e.NewSize.Width > 630;
             var date = e.NewSize.Width > 470;
@@ -130,7 +134,8 @@ public sealed partial class HistoryView : UserControl
             _showDate = date;
             _authorColumn.Visibility = author ? Visibility.Visible : Visibility.Collapsed;
             _dateColumn.Visibility = date ? Visibility.Visible : Visibility.Collapsed;
-            if (_matches.Count > 0) ShowRows(Selected?.Hash);
+            if (_history.ItemsSource is IEnumerable<HistoryGraphRow> rows)
+                foreach (var row in rows) row.SetColumns(_authorColumn.Visibility, _dateColumn.Visibility);
         };
     }
 
@@ -169,14 +174,14 @@ public sealed partial class HistoryView : UserControl
             _readCount = 0;
             _canLoadMore = true;
             _history.ItemsSource = null;
-            _empty.Text = "正在读取提交…";
+            _empty.Text = L.Text("正在读取提交…");
             _empty.Visibility = Visibility.Visible;
         }
         _isReading = true;
         _more.Visibility = Visibility.Collapsed;
-        _count.Text = "正在读取…";
-        _title.Text = _fileScope is null ? "提交历史" : _directoryScope ? "目录历史" : "文件历史";
-        _scope.Text = _fileScope ?? _jumpLabel ?? (_activeBranchOnly ? "当前分支" : _revision ?? "全部引用");
+        _count.Text = L.Text("正在读取…");
+        _title.Text = _fileScope is null ? L.Text("提交历史") : _directoryScope ? L.Text("目录历史") : L.Text("文件历史");
+        _scope.Text = _fileScope ?? _jumpLabel ?? (_activeBranchOnly ? L.Text("当前分支") : _revision ?? L.Text("全部引用"));
         _back.Visibility = _fileScope is null && _jumpLabel is null ? Visibility.Collapsed : Visibility.Visible;
         var term = _search.Text.Trim();
         var target = keepExtent ? Math.Max(PageSize, previousCount) : _matches.Count + PageSize;
@@ -199,14 +204,14 @@ public sealed partial class HistoryView : UserControl
                 _readCount += page.Count;
                 _canLoadMore = page.Count == batch;
                 _matches.AddRange(page.Where(c => metadata.Contains(c.Hash) || paths.Contains(c.Hash)));
-                if (term.Length > 0) _count.Text = $"已检索 {_readCount:N0} 条提交";
+                if (term.Length > 0) _count.Text = L.Format($"已检索 {_readCount:N0} 条提交");
             }
             ShowRows(selected);
             if (!reset && previousCount < _history.Items.Count)
                 _history.ScrollIntoView(_history.Items[previousCount], ScrollIntoViewAlignment.Leading);
             else if (keepExtent && _history.SelectedItem != null)
                 _history.ScrollIntoView(_history.SelectedItem);
-            _empty.Text = term.Length > 0 ? "没有匹配的提交" : "尚无提交";
+            _empty.Text = term.Length > 0 ? L.Text("没有匹配的提交") : L.Text("尚无提交");
             _empty.Visibility = _matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             _more.Visibility = _canLoadMore ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -215,7 +220,7 @@ public sealed partial class HistoryView : UserControl
         {
             if (!token.IsCancellationRequested)
             {
-                _count.Text = "读取历史失败";
+                _count.Text = L.Text("读取历史失败");
                 _empty.Text = ex.Message;
                 _empty.Visibility = Visibility.Visible;
             }
@@ -234,15 +239,14 @@ public sealed partial class HistoryView : UserControl
         IReadOnlyList<GitCommit> commits = !filtered && !_firstParent && (_foldDefault || _foldOverrides.Count > 0)
             ? CommitGraphFold.Visible(_matches, Folded) : _matches;
         var rows = commits.Select(c => graph.Add(c, filtered, _firstParent, !filtered && !_firstParent && Folded(c))).ToList();
-        _count.Text = rows.Count < _matches.Count ? $"{rows.Count:N0} 条可见提交 · {_matches.Count - rows.Count:N0} 条已收起" :
-            _search.Text.Trim().Length == 0 ? $"{rows.Count:N0} 条提交" : $"{rows.Count:N0} 条匹配";
+        _count.Text = rows.Count < _matches.Count ? L.Format($"{rows.Count:N0} 条可见提交 · {_matches.Count - rows.Count:N0} 条已收起") :
+            _search.Text.Trim().Length == 0 ? L.Format($"{rows.Count:N0} 条提交") : L.Format($"{rows.Count:N0} 条匹配");
         var width = rows.Count > 0 ? rows.Max(row => row.LaneWidth) : 20;
         _graphColumn.Width = width;
         foreach (var row in rows)
         {
             row.GraphWidth = width;
-            row.AuthorVisibility = _showAuthor == false ? Visibility.Collapsed : Visibility.Visible;
-            row.DateVisibility = _showDate == false ? Visibility.Collapsed : Visibility.Visible;
+            row.SetColumns(_authorColumn.Visibility, _dateColumn.Visibility);
         }
         _history.ItemsSource = rows;
         _history.SelectedItem = rows.Find(row => row.Commit.Hash == selection) ?? rows.FirstOrDefault();
@@ -260,30 +264,30 @@ public sealed partial class HistoryView : UserControl
     {
         if (Selected is not { } c || _repository is not { } repo) return null;
         var menu = new MenuFlyout();
-        MenuItem(menu, "复制提交哈希", () => { Copy(c.Hash); return Task.CompletedTask; });
-        MenuItem(menu, "复制提交说明", () => { Copy(c.Subject + (c.Body.Length == 0 ? "" : "\n\n" + c.Body)); return Task.CompletedTask; });
-        MenuItem(menu, "查看提交详情", CommitInfoAsync);
-        if (!_standaloneLayout) MenuItem(menu, "在独立窗口查看此提交", OpenCommitWindowAsync);
+        MenuItem(menu, L.Text("复制提交哈希"), () => { Copy(c.Hash); return Task.CompletedTask; });
+        MenuItem(menu, L.Text("复制提交说明"), () => { Copy(c.Subject + (c.Body.Length == 0 ? "" : "\n\n" + c.Body)); return Task.CompletedTask; });
+        MenuItem(menu, L.Text("查看提交详情"), CommitInfoAsync);
+        if (!_standaloneLayout) MenuItem(menu, L.Text("在独立窗口查看此提交"), OpenCommitWindowAsync);
         if (c.Parents.Count > 1 && !_firstParent && _fileScope == null && _search.Text.Trim().Length == 0)
-            MenuItem(menu, Folded(c) ? "展开此合并  →" : "收起此合并  ←", () => SetFolded(!Folded(c)));
-        MenuItem(menu, "与 HEAD 比较…", () => new CompareDialog(XamlRoot, repo, c.Hash, "HEAD").ShowAsync());
-        MenuItem(menu, "运行自定义操作…", () => RunCustomAsync(repo, c.Hash));
+            MenuItem(menu, Folded(c) ? L.Text("展开此合并  →") : L.Text("收起此合并  ←"), () => SetFolded(!Folded(c)));
+        MenuItem(menu, L.Text("与 HEAD 比较…"), () => new CompareDialog(XamlRoot, repo, c.Hash, "HEAD").ShowAsync());
+        MenuItem(menu, L.Text("运行自定义操作…"), () => RunCustomAsync(repo, c.Hash));
         if (!IsStash(c) && c.Parents.Count < 2)
-            MenuItem(menu, "提交另存为补丁…", async () => await ChangesPatchDialog.SaveAsync(XamlRoot, await repo.ExportCommitPatchAsync(c.Hash), c.ShortHash + ".patch"));
+            MenuItem(menu, L.Text("提交另存为补丁…"), async () => await ChangesPatchDialog.SaveAsync(XamlRoot, await repo.ExportCommitPatchAsync(c.Hash), c.ShortHash + ".patch"));
         if (BrowseTreeRequested != null)
-            MenuItem(menu, "浏览此提交的文件树", () => { BrowseTreeRequested.Invoke(c.Hash); return Task.CompletedTask; });
+            MenuItem(menu, L.Text("浏览此提交的文件树"), () => { BrowseTreeRequested.Invoke(c.Hash); return Task.CompletedTask; });
         menu.Items.Add(new MenuFlyoutSeparator());
-        MenuItem(menu, "在此新建分支…", () => MutateAsync(repo, c, "新建分支", name => repo.CreateBranchAsync(name, c.Hash), "分支名称"));
-        MenuItem(menu, "创建标签…", () => MutateAsync(repo, c, "创建标签", name => repo.CreateTagAsync(name, c.Hash), "标签名称"));
+        MenuItem(menu, L.Text("在此新建分支…"), () => MutateAsync(repo, c, L.Text("新建分支"), name => repo.CreateBranchAsync(name, c.Hash), L.Text("分支名称")));
+        MenuItem(menu, L.Text("创建标签…"), () => MutateAsync(repo, c, L.Text("创建标签"), name => repo.CreateTagAsync(name, c.Hash), L.Text("标签名称")));
         if (repo.IsBare) return menu;
-        MenuItem(menu, "检出此提交…", () => MutateAsync(repo, c, "检出此提交", _ => repo.CheckoutAsync(c.Hash)));
-        MenuItem(menu, "重置到此提交…", () => ResetDialogAsync(repo, c));
-        if (IsStash(c)) MenuItem(menu, "应用此贮藏…", () => MutateAsync(repo, c, "应用此贮藏", _ => repo.ApplyStashAsync(c.Hash)));
+        MenuItem(menu, L.Text("检出此提交…"), () => MutateAsync(repo, c, L.Text("检出此提交"), _ => repo.CheckoutAsync(c.Hash)));
+        MenuItem(menu, L.Text("重置到此提交…"), () => ResetDialogAsync(repo, c));
+        if (IsStash(c)) MenuItem(menu, L.Text("应用此贮藏…"), () => MutateAsync(repo, c, L.Text("应用此贮藏"), _ => repo.ApplyStashAsync(c.Hash)));
         // A mainline choice is required when picking or reverting merge commits.
         if (c.Parents.Count < 2)
         {
-            MenuItem(menu, "拣选到当前分支…", () => MutateAsync(repo, c, "拣选到当前分支", _ => repo.CherryPickAsync(c.Hash), previewRevert: false));
-            MenuItem(menu, "还原此提交…", () => MutateAsync(repo, c, "还原此提交", _ => repo.RevertAsync(c.Hash), previewRevert: true));
+            MenuItem(menu, L.Text("拣选到当前分支…"), () => MutateAsync(repo, c, L.Text("拣选到当前分支"), _ => repo.CherryPickAsync(c.Hash), previewRevert: false));
+            MenuItem(menu, L.Text("还原此提交…"), () => MutateAsync(repo, c, L.Text("还原此提交"), _ => repo.RevertAsync(c.Hash), previewRevert: true));
         }
         return menu;
     }
@@ -306,23 +310,23 @@ public sealed partial class HistoryView : UserControl
             string notice;
             try
             {
-                notice = await repo.HasCommitConflictsAsync(c.Hash, revert) ? "与当前 HEAD 的合并预检发现冲突。" : "与当前 HEAD 的合并预检通过。";
+                notice = await repo.HasCommitConflictsAsync(c.Hash, revert) ? L.Text("与当前 HEAD 的合并预检发现冲突。") : L.Text("与当前 HEAD 的合并预检通过。");
             }
-            catch (GitException) { notice = "当前 Git 未能完成预检。执行后将显示实际结果。"; }
+            catch (GitException) { notice = L.Text("当前 Git 未能完成预检。执行后将显示实际结果。"); }
             if (_repository != repo) return;
             var preview = Text(notice, 13); preview.TextWrapping = TextWrapping.Wrap;
             content.Children.Add(preview);
         }
         var input = new TextBox { Header = prompt };
         if (prompt != null) content.Children.Add(input);
-        var dialog = new ContentDialog { Title = title, Content = content, PrimaryButtonText = title, CloseButtonText = "取消",
+        var dialog = new ContentDialog { Title = title, Content = content, PrimaryButtonText = title, CloseButtonText = L.Text("取消"),
             DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, IsPrimaryButtonEnabled = prompt == null };
         input.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || _repository != repo) return;
         try { await action(input.Text.Trim()); }
         catch (Exception ex)
         {
-            await new ContentDialog { Title = title, Content = ex.Message, CloseButtonText = "关闭", XamlRoot = XamlRoot }.ShowAsync();
+            await new ContentDialog { Title = title, Content = ex.Message, CloseButtonText = L.Text("关闭"), XamlRoot = XamlRoot }.ShowAsync();
         }
         // A failed pick or revert can leave a real conflict that the workspace must surface.
         if (_repository == repo) RepositoryChanged?.Invoke(this, EventArgs.Empty);

@@ -13,7 +13,7 @@ internal sealed partial class MainWindow
         internal string? Repo { get; } = repo;
         internal DateTimeOffset Started { get; } = DateTimeOffset.Now;
         internal DateTimeOffset? Finished { get; set; }
-        internal string Result { get; set; } = "进行中";
+        internal string Result { get; set; } = L.Text("进行中");
         internal string? Detail { get; set; }
     }
     private readonly List<ActivityEntry> activityLog = [];
@@ -27,37 +27,87 @@ internal sealed partial class MainWindow
     private Task ActivityAsync()
     {
         var log = new StackPanel { Spacing = 9, MinWidth = 370 };
-        foreach (var e in activityLog.Where(e => e.Label != "操作记录…"))
+        foreach (var e in activityLog.Where(e => e.Label != L.Text("操作记录…")))
         {
             var block = new StackPanel { Spacing = 2 };
             block.Children.Add(Label($"{e.Started:HH:mm:ss}    {e.Label}    {e.Result}", 14, Ink, true));
-            var detail = e.Detail ?? (e.Finished is { } end ? $"{e.Repo}  {(end - e.Started).TotalSeconds:F2} 秒" : e.Repo);
+            var detail = e.Detail ?? (e.Finished is { } end ? L.Format($"{e.Repo}  {(end - e.Started).TotalSeconds:F2} 秒") : e.Repo);
             if (!string.IsNullOrWhiteSpace(detail)) { var line = Label(detail, 12, Muted); line.TextWrapping = TextWrapping.Wrap; line.IsTextSelectionEnabled = true; block.Children.Add(line); }
             log.Children.Add(block);
         }
-        if (log.Children.Count == 0) log.Children.Add(Label("当前会话暂无操作记录。"));
-        return NoticeAsync("操作记录", new ScrollViewer { Content = log, MaxHeight = 440 });
+        if (log.Children.Count == 0) log.Children.Add(Label(L.Text("当前会话暂无操作记录。")));
+        return NoticeAsync(L.Text("操作记录"), new ScrollViewer { Content = log, MaxHeight = 440 });
     }
 
     private async Task PreferencesAsync()
     {
-        var theme = new ComboBox { Header = "外观", ItemsSource = new[] { "系统", "浅色", "深色" }, SelectedItem = Settings.Theme };
-        var layout = new ToggleSwitch { Header = "垂直仓库标签", IsOn = Settings.VerticalTabs, OnContent = "开启", OffContent = "关闭" };
-        var notifications = new ToggleSwitch { Header = "定期读取当前仓库的 GitHub 未读通知", IsOn = Settings.PollNotifications, OnContent = "开启", OffContent = "关闭" };
-        var trace = new ToggleSwitch { Header = "在 Git 命令记录中显示命令名、耗时和退出码", IsOn = Settings.TraceGit, OnContent = "开启", OffContent = "关闭" };
+        string[] themeKeys = ["系统", "浅色", "深色"];
+        var theme = new ComboBox { Header = L.Text("外观"), ItemsSource = themeKeys.Select(L.Text).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(themeKeys, Settings.Theme)) };
+        var language = new ComboBox { Header = L.Text("界面语言（重启后生效）"), ItemsSource = new[] { "简体中文", "English" }, SelectedIndex = Settings.Language == "en-US" ? 1 : 0 };
+        var accent = new AccentSelector(Settings.AccentColor, SystemAccent);
+        var installedFonts = CodeFontPicker.InstalledFamilies();
+        var uiFont = new CodeFontPicker(L.Text("界面字体"), CodeTypeface.Interface, installedFonts);
+        var treeFont = new CodeFontPicker(L.Text("文件树代码字体"), CodeTypeface.FileTree, installedFonts);
+        var diffFont = new CodeFontPicker(L.Text("提交差异字体"), CodeTypeface.History, installedFonts);
+        var layout = new ComboBox { Header = L.Text("仓库标签位置"), ItemsSource = new[] { L.Text("顶部标签栏"), L.Text("左侧仓库栏") }, SelectedIndex = Settings.VerticalTabs ? 1 : 0 };
+        var notifications = new ToggleSwitch { Header = L.Text("定期读取当前仓库的 GitHub 未读通知"), IsOn = Settings.PollNotifications, OnContent = L.Text("开启"), OffContent = L.Text("停用") };
+        var trace = new ToggleSwitch { Header = L.Text("在 Git 命令记录中显示命令名、耗时和退出码"), IsOn = Settings.TraceGit, OnContent = L.Text("开启"), OffContent = L.Text("停用") };
         var zoom = new NumberBox
         {
-            Header = "工作区缩放（%）",
+            Header = L.Text("工作区缩放（%）"),
             Minimum = 70,
             Maximum = 160,
             SmallChange = 10,
             Value = Settings.Zoom,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact
         };
-        var form = new StackPanel { Spacing = 13, MinWidth = 340 };
-        form.Children.Add(theme); form.Children.Add(layout); form.Children.Add(zoom); form.Children.Add(notifications); form.Children.Add(trace);
-        if (!await DialogAsync("偏好设置", form, "应用")) return;
-        Settings.Theme = theme.SelectedItem as string ?? "系统"; Settings.VerticalTabs = layout.IsOn; Settings.PollNotifications = notifications.IsOn;
+        var form = new StackPanel { Spacing = 13, Margin = new(0, 0, 16, 0), Width = Math.Clamp(frame.ActualWidth - 110, 180, 400) };
+        form.Children.Add(language); form.Children.Add(theme); form.Children.Add(accent); form.Children.Add(uiFont); form.Children.Add(treeFont); form.Children.Add(diffFont);
+        form.Children.Add(layout); form.Children.Add(zoom); form.Children.Add(notifications); form.Children.Add(trace);
+        var dialog = new ContentDialog { XamlRoot = frame.XamlRoot, RequestedTheme = frame.ActualTheme,
+            Title = L.Text("偏好设置"), PrimaryButtonText = L.Text("应用"), CloseButtonText = L.Text("取消"),
+            Content = form };
+        dialog.SecondaryButtonText = L.Text("恢复默认设置");
+        dialog.SecondaryButtonClick += (_, args) =>
+        {
+            args.Cancel = true;
+            var defaults = new ClientSettings();
+            theme.SelectedIndex = Array.IndexOf(themeKeys, defaults.Theme);
+            language.SelectedIndex = defaults.Language == "en-US" ? 1 : 0;
+            accent.Select(defaults.AccentColor, SystemAccent);
+            uiFont.Select(defaults.InterfaceFontFamily, defaults.InterfaceFontSize);
+            treeFont.Select(defaults.TreeFontFamily, defaults.TreeFontSize);
+            diffFont.Select(defaults.DiffFontFamily, defaults.DiffFontSize);
+            layout.SelectedIndex = defaults.VerticalTabs ? 1 : 0;
+            zoom.Value = defaults.Zoom;
+            notifications.IsOn = defaults.PollNotifications;
+            trace.IsOn = defaults.TraceGit;
+        };
+        dialog.Resources["ContentDialogMaxHeight"] = double.PositiveInfinity;
+        void FitWidth(object sender, SizeChangedEventArgs e) => form.Width = Math.Clamp(e.NewSize.Width - 110, 180, 400);
+        form.Loaded += (_, _) =>
+        {
+            for (DependencyObject? parent = form; parent != null; parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+            {
+                if (parent is not ScrollViewer scroller) continue;
+                scroller.VerticalScrollMode = ScrollMode.Enabled;
+                scroller.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                break;
+            }
+        };
+        accent.ValidityChanged += (_, _) => dialog.IsPrimaryButtonEnabled = accent.Value != null;
+        frame.SizeChanged += FitWidth;
+        ContentDialogResult result;
+        try { result = await dialog.ShowAsync(); }
+        finally { frame.SizeChanged -= FitWidth; }
+        if (result != ContentDialogResult.Primary || accent.Value is not string color) return;
+        Settings.Language = language.SelectedIndex == 1 ? "en-US" : "zh-CN";
+        Settings.Theme = themeKeys[theme.SelectedIndex]; Settings.AccentColor = color;
+        Settings.InterfaceFontFamily = uiFont.FamilyName; Settings.InterfaceFontSize = uiFont.FontSizeValue;
+        Settings.TreeFontFamily = treeFont.FamilyName; Settings.TreeFontSize = treeFont.FontSizeValue;
+        Settings.DiffFontFamily = diffFont.FamilyName; Settings.DiffFontSize = diffFont.FontSizeValue;
+        CodeTypeface.Apply(Settings);
+        Settings.VerticalTabs = layout.SelectedIndex == 1; Settings.PollNotifications = notifications.IsOn;
         Settings.Zoom = double.IsFinite(zoom.Value) ? Math.Clamp((int)zoom.Value, 70, 160) : 100;
         FluentGit.Core.GitDiagnostics.Enabled = Settings.TraceGit = trace.IsOn;
         Settings.Save(); ApplyAppearance(); DockTabs(); UpdateZoom(); UpdateNotificationPolling();
@@ -69,16 +119,16 @@ internal sealed partial class MainWindow
     }
     private async Task QuickLaunchAsync()
     {
-        var all = Commands().Where(c => c.Text != "快速启动…" && Available(c))
+        var all = Commands().Where(c => c.Text != L.Text("快速启动…") && Available(c))
             .Select(c => new LaunchItem(c.Group + "   /   " + c.Text, c.Execute)).ToList();
-        if (current is { } session) all.AddRange(session.ReferenceCommands().Select(r => new LaunchItem("引用   /   " + r.Text, r.Run)));
-        all.AddRange(recent.Paths.Select(p => new LaunchItem("仓库   /   " + p, () => OpenAsync(p))));
-        var search = new TextBox { PlaceholderText = "搜索命令、分支、标签或仓库路径", MinWidth = 350 };
+        if (current is { } session) all.AddRange(session.ReferenceCommands().Select(r => new LaunchItem(L.Text("引用   /   ") + r.Text, r.Run)));
+        all.AddRange(recent.Paths.Select(p => new LaunchItem(L.Text("仓库   /   ") + p, () => OpenAsync(p))));
+        var search = new TextBox { PlaceholderText = L.Text("搜索命令、分支、标签或仓库路径"), MinWidth = 350 };
         var list = new ListView { MaxHeight = 320, SelectionMode = ListViewSelectionMode.Single };
         void Filter() { list.ItemsSource = all.Where(r => r.Text.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase)).Take(100).ToArray(); list.SelectedIndex = 0; }
         search.TextChanged += (_, _) => Filter(); Filter();
         var form = new StackPanel { Spacing = 8 }; form.Children.Add(search); form.Children.Add(list);
-        var dlg = new ContentDialog { Title = "快速启动", Content = form, XamlRoot = frame.XamlRoot, PrimaryButtonText = "执行", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary };
+        var dlg = new ContentDialog { Title = L.Text("快速启动"), Content = form, XamlRoot = frame.XamlRoot, PrimaryButtonText = L.Text("执行"), CloseButtonText = L.Text("取消"), DefaultButton = ContentDialogButton.Primary };
         bool picked = false;
         list.DoubleTapped += (_, _) => { picked = list.SelectedItem is not null; if (picked) dlg.Hide(); };
         search.KeyDown += (_, e) => { if (e.Key == VirtualKey.Down && list.Items.Count > 0) { list.Focus(FocusState.Keyboard); e.Handled = true; } };
@@ -89,7 +139,7 @@ internal sealed partial class MainWindow
     private async Task WorkspacesAsync()
     {
         var names = new ListView { ItemsSource = Settings.Workspaces.Keys.Order(StringComparer.OrdinalIgnoreCase).ToArray(), MaxHeight = 200 };
-        var title = new TextBox { Header = "集合名称", MinWidth = 340 };
+        var title = new TextBox { Header = L.Text("集合名称"), MinWidth = 340 };
         var form = new StackPanel { Spacing = 8 }; form.Children.Add(names); form.Children.Add(title);
         names.SelectionChanged += (_, _) => { if (names.SelectedItem is string n) title.Text = n; };
         var preview = Label("", 12, Muted); preview.TextWrapping = TextWrapping.Wrap; form.Children.Add(preview);
@@ -97,17 +147,17 @@ internal sealed partial class MainWindow
         var dialog = new ContentDialog
         {
             XamlRoot = frame.XamlRoot,
-            Title = "工作区集合",
+            Title = L.Text("工作区集合"),
             Content = form,
-            PrimaryButtonText = "打开集合",
-            SecondaryButtonText = "保存当前标签",
-            CloseButtonText = "关闭",
+            PrimaryButtonText = L.Text("打开集合"),
+            SecondaryButtonText = L.Text("保存当前标签"),
+            CloseButtonText = L.Text("关闭"),
             IsSecondaryButtonEnabled = sessions.Count > 0
         };
         var result = await dialog.ShowAsync(); var name = title.Text.Trim();
         if (result == ContentDialogResult.Secondary && name.Length > 0)
         {
-            if (Settings.Workspaces.ContainsKey(name) && !await DialogAsync("更新集合", name, "更新")) return;
+            if (Settings.Workspaces.ContainsKey(name) && !await DialogAsync(L.Text("更新集合"), name, L.Text("更新"))) return;
             Settings.Workspaces[name] = sessions.Select(s => s.Repository.Root).ToList(); Settings.Save();
         }
         else if (result == ContentDialogResult.Primary && Settings.Workspaces.TryGetValue(name, out var paths))
@@ -140,11 +190,11 @@ internal sealed partial class MainWindow
             lastNotices[session.Repository.Root] = signature;
             if (notices.Count > 0 && !message.IsOpen)
             {
-                message.Title = $"{session.Name} · {notices.Count} 条 GitHub 未读通知"; message.Message = notices[0];
+                message.Title = L.Format($"{session.Name} · {notices.Count} 条 GitHub 未读通知"); message.Message = notices[0];
                 message.Severity = InfoBarSeverity.Informational; message.IsOpen = true;
             }
         }
-        catch (Exception ex) { var e = StartActivity("GitHub 通知"); e.Result = "未获取"; e.Detail = ex.Message; e.Finished = DateTimeOffset.Now; }
+        catch (Exception ex) { var e = StartActivity(L.Text("GitHub 通知")); e.Result = L.Text("未获取"); e.Detail = ex.Message; e.Finished = DateTimeOffset.Now; }
         finally { polling = false; }
     }
 }

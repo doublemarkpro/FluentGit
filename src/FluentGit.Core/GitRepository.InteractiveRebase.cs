@@ -12,20 +12,20 @@ public sealed partial class GitRepository
         CancellationToken cancellationToken = default, bool updateRefs = false)
         => WriteAsync(async () =>
         {
-            if (steps.Count == 0) throw new ArgumentException("请选择要变基的提交。");
+            if (steps.Count == 0) throw new ArgumentException(L.Text("请选择要变基的提交。"));
             var status = await StatusAsync(cancellationToken).ConfigureAwait(false);
-            if (await CurrentOperationAsync(cancellationToken).ConfigureAwait(false) is not null) throw new GitException("请先完成正在进行的 Git 操作。", -1);
+            if (await CurrentOperationAsync(cancellationToken).ConfigureAwait(false) is not null) throw new GitException(L.Text("请先完成正在进行的 Git 操作。"), -1);
             var current = await HistoryAsync("HEAD", take: steps.Count, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (current.Count != steps.Count || current[0].Hash != expectedHead || status.Branch != expectedBranch)
-                throw new GitException("当前分支或 HEAD 已改变。请重新打开变基计划。", -1);
+                throw new GitException(L.Text("当前分支或 HEAD 已改变。请重新打开变基计划。"), -1);
             var original = current.Select(c => c.Hash).ToHashSet(StringComparer.Ordinal);
             if (current.Any(c => c.Parents.Count > 1) || !original.SetEquals(steps.Select(s => s.Hash)))
-                throw new GitException("计划必须完整覆盖从 HEAD 到所选起点的线性提交。", -1);
+                throw new GitException(L.Text("计划必须完整覆盖从 HEAD 到所选起点的线性提交。"), -1);
             var first = steps.FirstOrDefault(s => s.Action != RebaseAction.Drop);
             if (first is null || first.Action is RebaseAction.Fixup or RebaseAction.Squash)
-                throw new ArgumentException("请先保留一个独立提交，再合并后续提交。");
+                throw new ArgumentException(L.Text("请先保留一个独立提交，再合并后续提交。"));
             if (steps.Any(s => s.Action == RebaseAction.Reword && string.IsNullOrWhiteSpace(s.Message)))
-                throw new ArgumentException("请输入新的提交说明。");
+                throw new ArgumentException(L.Text("请输入新的提交说明。"));
 
             var oldest = current[^1];
             if (oldest.Parents.Count == 0)
@@ -33,7 +33,7 @@ public sealed partial class GitRepository
                 // A shallow boundary looks parentless to log, but rebasing it as a root would sever history.
                 var raw = await ReadAsync(["cat-file", "-p", oldest.Hash], cancellationToken).ConfigureAwait(false);
                 if (raw.Split("\n\n", 2)[0].Split('\n').Any(l => l.StartsWith("parent ", StringComparison.Ordinal)))
-                    throw new GitException("所选范围触及浅克隆边界。请缩短范围或先获取完整历史。", -1);
+                    throw new GitException(L.Text("所选范围触及浅克隆边界。请缩短范围或先获取完整历史。"), -1);
             }
             // Our sequence editor replaces Git's generated todo. Preserve update-ref instructions
             // for local branches that are eligible to move, including after a reordered commit.
@@ -52,7 +52,7 @@ public sealed partial class GitRepository
             var todo = new StringBuilder();
             foreach (var step in steps)
             {
-                if (!Enum.IsDefined(step.Action)) throw new ArgumentException("未知的变基操作。");
+                if (!Enum.IsDefined(step.Action)) throw new ArgumentException(L.Text("未知的变基操作。"));
                 if (step.Action != RebaseAction.Reword)
                 {
                     todo.Append(step.Action.ToString().ToLowerInvariant()).Append(' ').Append(step.Hash).Append('\n');

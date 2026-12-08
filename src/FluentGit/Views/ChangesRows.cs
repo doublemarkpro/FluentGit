@@ -41,14 +41,14 @@ public sealed partial class ChangesFileRow
         Status = status.ToString();
         var (description, ink, fill) = status switch
         {
-            '?' => ("未跟踪", ChangesPalette.Green, ChangesPalette.GreenWash),
-            'A' => ("新增", ChangesPalette.Green, ChangesPalette.GreenWash),
-            'D' => ("删除", ChangesPalette.Red, ChangesPalette.RedWash),
-            '!' => ("合并冲突", ChangesPalette.Red, ChangesPalette.RedWash),
-            'R' => ("重命名", ChangesPalette.Blue, ChangesPalette.BlueWash),
-            'C' => ("复制", ChangesPalette.Blue, ChangesPalette.BlueWash),
-            'T' => ("类型变更", ChangesPalette.Blue, ChangesPalette.BlueWash),
-            _ => ("修改", ChangesPalette.Blue, ChangesPalette.BlueWash)
+            '?' => (L.Text("未跟踪"), ChangesPalette.Green, ChangesPalette.GreenWash),
+            'A' => (L.Text("新增"), ChangesPalette.Green, ChangesPalette.GreenWash),
+            'D' => (L.Text("删除"), ChangesPalette.Red, ChangesPalette.RedWash),
+            '!' => (L.Text("合并冲突"), ChangesPalette.Red, ChangesPalette.RedWash),
+            'R' => (L.Text("重命名"), ChangesPalette.Blue, ChangesPalette.BlueWash),
+            'C' => (L.Text("复制"), ChangesPalette.Blue, ChangesPalette.BlueWash),
+            'T' => (L.Text("类型变更"), ChangesPalette.Blue, ChangesPalette.BlueWash),
+            _ => (L.Text("修改"), ChangesPalette.Blue, ChangesPalette.BlueWash)
         };
         BadgeInk = ink;
         BadgeBackground = fill;

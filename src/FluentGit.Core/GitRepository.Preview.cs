@@ -6,7 +6,7 @@ public sealed partial class GitRepository
     {
         var commit = await ResolveCommitAsync(revision, token).ConfigureAwait(false);
         var parents = (await ReadAsync(["rev-list", "--parents", "-n", "1", commit], token).ConfigureAwait(false)).Trim().Split(' ');
-        if (parents.Length > 2) throw new InvalidOperationException("合并提交需要指定主线父提交。");
+        if (parents.Length > 2) throw new InvalidOperationException(L.Text("合并提交需要指定主线父提交。"));
         string parent;
         if (parents.Length == 2) parent = parents[1];
         else

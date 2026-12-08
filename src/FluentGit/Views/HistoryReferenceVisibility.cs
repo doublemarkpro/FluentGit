@@ -10,9 +10,9 @@ namespace FluentGit.Views;
 public sealed class HistoryReferenceChoice(string fullName)
 {
     public string FullName { get; } = fullName;
-    public string Label => FullName.StartsWith("refs/heads/", StringComparison.Ordinal) ? "本地分支   " + FullName[11..] :
-        FullName.StartsWith("refs/tags/", StringComparison.Ordinal) ? "标签   " + FullName[10..] :
-        FullName.EndsWith('/') ? "整个远程   " + FullName[13..^1] : "远程分支   " + FullName[13..];
+    public string Label => FullName.StartsWith("refs/heads/", StringComparison.Ordinal) ? L.Text("本地分支   ") + FullName[11..] :
+        FullName.StartsWith("refs/tags/", StringComparison.Ordinal) ? L.Text("标签   ") + FullName[10..] :
+        FullName.EndsWith('/') ? L.Text("整个远程   ") + FullName[13..^1] : L.Text("远程分支   ") + FullName[13..];
 }
 
 public sealed partial class HistoryView
@@ -58,7 +58,7 @@ public sealed partial class HistoryView
         var draft = original.ToHashSet(StringComparer.Ordinal);
         var all = choicesTask.Result.Concat(original).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Select(name => new HistoryReferenceChoice(name)).ToList();
-        var search = new TextBox { PlaceholderText = "查找本地分支、远程或标签" };
+        var search = new TextBox { PlaceholderText = L.Text("查找本地分支、远程或标签") };
         var list = new ListView { SelectionMode = ListViewSelectionMode.Multiple, DisplayMemberPath = nameof(HistoryReferenceChoice.Label),
             Height = Math.Clamp(ActualHeight * .45, 160, 345), IsMultiSelectCheckBoxEnabled = true };
         bool loading = false;
@@ -80,13 +80,13 @@ public sealed partial class HistoryView
             foreach (var choice in args.RemovedItems.OfType<HistoryReferenceChoice>()) draft.Remove(choice.FullName);
         };
         search.TextChanged += (_, _) => Bind();
-        var clear = new Button { Content = "全部显示", HorizontalAlignment = HorizontalAlignment.Left };
+        var clear = new Button { Content = L.Text("全部显示"), HorizontalAlignment = HorizontalAlignment.Left };
         clear.Click += (_, _) => { draft.Clear(); Bind(); };
         var panel = new StackPanel { Spacing = 10, Width = Math.Clamp(ActualWidth - 90, 220, 450) };
-        panel.Children.Add(new TextBlock { Text = "勾选要从全部引用图中隐藏的项目。选择整个远程会隐藏其下所有分支。", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = L.Text("勾选要从全部引用图中隐藏的项目。选择整个远程会隐藏其下所有分支。"), TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(search); panel.Children.Add(list); panel.Children.Add(clear);
         Bind();
-        var dialog = new ContentDialog { Title = "提交图引用筛选", Content = panel, PrimaryButtonText = "应用", CloseButtonText = "取消",
+        var dialog = new ContentDialog { Title = L.Text("提交图引用筛选"), Content = panel, PrimaryButtonText = L.Text("应用"), CloseButtonText = L.Text("取消"),
             XamlRoot = XamlRoot, DefaultButton = ContentDialogButton.Primary };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || repo != _repository) return;
         var changes = draft.Except(original).Concat(original.Except(draft));

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="FluentGit" Manufacturer="FluentGit" Version="$(InstallerVersion)" Language="2052" Codepage="936"
+           UpgradeCode="AE29F703-BF77-46D4-B350-FE24A0A500CE" Scope="perUser" InstallerVersion="500">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" IgnoreLanguage="yes" DowngradeErrorMessage="已安装更高版本的 FluentGit。"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Icon Id="FluentGit.ico" SourceFile="$(PublishDir)\Assets\FluentGit.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="FluentGit.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/doublemarkpro/FluentGit"/>
+    <UIRef Id="FluentGitInstallerUI"/>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs"><Directory Id="INSTALLFOLDER" Name="FluentGit"/></Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="MenuShortcut" Guid="C6005DF6-E682-40B6-88DD-1280055FA14D">
+        <Shortcut Id="StartMenu" Name="FluentGit" Target="[INSTALLFOLDER]FluentGit.exe" WorkingDirectory="INSTALLFOLDER" Icon="FluentGit.ico"/>
+        <RegistryValue Root="HKCU" Key="Software\FluentGit\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </StandardDirectory>
+    <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(PublishDir)\**"/>
+    </ComponentGroup>
+    <Feature Id="FluentGit" Title="FluentGit" Level="1">
+      <ComponentGroupRef Id="ApplicationFiles"/>
+      <ComponentRef Id="MenuShortcut"/>
+    </Feature>
+  </Package>
+</Wix>

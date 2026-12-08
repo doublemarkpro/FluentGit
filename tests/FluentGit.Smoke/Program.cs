@@ -9,6 +9,9 @@ internal static class Program
         try
         {
             IsolateGit(scratch.FullName);
+            await ReleaseAcceptance.RunAsync();
+            await CheckSourceHighlightingAsync();
+            await MonitorChangesAsync(scratch.FullName);
             await InspectionAcceptance.RunAsync(scratch.FullName, args.Contains("--public-github"));
             await IndexAndHistoryAsync(Path.Combine(scratch.FullName, "中文 工作区"));
             await DiscardFileAsync(Path.Combine(scratch.FullName, "discard"));
@@ -29,6 +32,24 @@ internal static class Program
                 if (file.IsReadOnly) file.IsReadOnly = false;
             scratch.Delete(recursive: true);
         }
+    }
+
+    private static async Task CheckSourceHighlightingAsync()
+    {
+        const string code = "/* 😀 start\n   中文 */\nconst char *label = \"value\";\nint main() { return 42; }";
+        var spans = await FluentGit.Views.SourceHighlighting.ReadAsync("embedded/main.c", code, default);
+        var styles = new[] { "中文", "value", "return", "42" }.Select(word =>
+        {
+            int start = code.IndexOf(word, StringComparison.Ordinal);
+            return spans.Single(s => s.Start <= start && start < s.Start + s.Length).Colors;
+        }).ToArray();
+        Check(styles.Distinct().Count() >= 3 && styles.All(s => s.Light != null && s.Dark != null),
+            "C preview colors multiline comments, strings, keywords and literals in both themes at UTF-16 offsets");
+        var xml = await FluentGit.Views.SourceHighlighting.ReadAsync("project.ewp", "<project id=\"mcu\"/>", default);
+        Check(xml.Any(s => s.Start <= 1 && s.Start + s.Length > 1), "IAR project files use the XML grammar");
+        Check((await FluentGit.Views.SourceHighlighting.ReadAsync("notes.txt", code, default)).Count == 0,
+            "plain text keeps source intact without syntax spans");
+        await ExpectAsync<OperationCanceledException>(() => FluentGit.Views.SourceHighlighting.ReadAsync("main.c", code, new CancellationToken(true)));
     }
 
     private static void IsolateGit(string scratch)
@@ -62,6 +83,38 @@ internal static class Program
         Environment.SetEnvironmentVariable("GIT_CONFIG_NOSYSTEM", "1");
         Environment.SetEnvironmentVariable("GIT_ATTR_NOSYSTEM", "1");
         Environment.SetEnvironmentVariable("GIT_TEMPLATE_DIR", empty);
+    }
+
+    private static async Task MonitorChangesAsync(string scratch)
+    {
+        var repo = await GitRepository.InitAsync(Path.Combine(scratch, "monitor"));
+        await CommitFileAsync(repo, "tracked.txt", "base");
+        var linkedPath = Path.Combine(scratch, "linked monitor");
+        await repo.CreateWorktreeAsync(linkedPath, "HEAD", WorktreeMode.Detached);
+        var linked = await GitRepository.OpenAsync(linkedPath);
+        using var monitor = linked.WatchChanges();
+        var start = monitor.Version;
+        var cookies = Directory.CreateDirectory(Path.Combine(repo.Root, ".git", "fsmonitor--daemon", "cookies"));
+        var cookie = Path.Combine(cookies.FullName, "12345-1");
+        File.WriteAllText(cookie, "");
+        File.Delete(cookie);
+        await linked.SnapshotAsync();
+        await linked.HistoryAsync();
+        await Task.Delay(150);
+        Check(monitor.Available && monitor.Version == start, "reading history and status, including fsmonitor cookies, leaves the monitor idle");
+        File.AppendAllText(Path.Combine(linkedPath, "tracked.txt"), "edit");
+        await WaitForChangeAsync(() => monitor.Version.Worktree != start.Worktree);
+        Check(monitor.Version.References == start.References, "editing a file leaves commit history valid");
+        await repo.CreateBranchAsync("external-branch");
+        await WaitForChangeAsync(() => monitor.Version.References != start.References);
+        Check((await linked.SnapshotAsync()).Branches.Any(b => b.Name == "external-branch"), "linked worktree observes external changes to shared references");
+
+        static async Task WaitForChangeAsync(Func<bool> changed)
+        {
+            var timeout = Stopwatch.StartNew();
+            while (!changed() && timeout.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(25);
+            if (!changed()) throw new TimeoutException("Repository watcher missed a filesystem change.");
+        }
     }
 
     private static async Task DiscardFileAsync(string path)

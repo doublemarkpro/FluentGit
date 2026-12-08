@@ -12,7 +12,7 @@ namespace FluentGit.Views;
 internal sealed class ChangesPatchDialog : ContentDialog
 {
     private const string ClipboardFormat = "FluentGit.Patch.v1";
-    private readonly CheckBox _stage = new() { Content = "同时加入暂存区" };
+    private readonly CheckBox _stage = new() { Content = L.Text("同时加入暂存区") };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _details = new()
     {
@@ -27,7 +27,7 @@ internal sealed class ChangesPatchDialog : ContentDialog
     internal ChangesPatchDialog(XamlRoot root, GitRepository repo, byte[] patch, string source)
     {
         XamlRoot = root; _repo = repo; _patch = patch;
-        Title = "应用补丁"; PrimaryButtonText = "应用"; CloseButtonText = "取消";
+        Title = L.Text("应用补丁"); PrimaryButtonText = L.Text("应用"); CloseButtonText = L.Text("取消");
         IsPrimaryButtonEnabled = false;
         var body = new StackPanel { Spacing = 10, MinWidth = Math.Min(380, root.Size.Width * .56) };
         body.Children.Add(new TextBlock { Text = source, TextWrapping = TextWrapping.Wrap });
@@ -44,27 +44,27 @@ internal sealed class ChangesPatchDialog : ContentDialog
         _check?.Cancel();
         using var request = new CancellationTokenSource();
         _check = request;
-        _status.Text = "正在检查补丁…";
+        _status.Text = L.Text("正在检查补丁…");
         IsPrimaryButtonEnabled = false;
         try
         {
             var check = await _repo.CheckPatchAsync(_patch, Stage, request.Token);
             request.Token.ThrowIfCancellationRequested();
-            _status.Text = check.CanApply ? "可以应用此补丁" : "此补丁暂时无法应用";
+            _status.Text = check.CanApply ? L.Text("可以应用此补丁") : L.Text("此补丁暂时无法应用");
             _details.Text = string.Join("\n\n", new[] { check.Summary, check.Diagnostic }.Where(x => x.Length > 0));
             IsPrimaryButtonEnabled = check.CanApply;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
-        catch (Exception ex) { if (!request.IsCancellationRequested) { _status.Text = "检查失败"; _details.Text = ex.Message; } }
+        catch (Exception ex) { if (!request.IsCancellationRequested) { _status.Text = L.Text("检查失败"); _details.Text = ex.Message; } }
         finally { if (_check == request) _check = null; }
     }
 
     internal static async Task SaveAsync(XamlRoot root, byte[] patch, string suggestedName)
     {
-        if (patch.Length == 0) throw new InvalidOperationException("此选择没有可导出的差异。");
+        if (patch.Length == 0) throw new InvalidOperationException(L.Text("此选择没有可导出的差异。"));
         var picker = new FileSavePicker(root.ContentIslandEnvironment.AppWindowId) {
             SuggestedFileName = suggestedName, DefaultFileExtension = ".patch", SettingsIdentifier = "patch-export" };
-        picker.FileTypeChoices.Add("Git 补丁", [".patch", ".diff"]);
+        picker.FileTypeChoices.Add(L.Text("Git 补丁"), [".patch", ".diff"]);
         var result = await picker.PickSaveFileAsync();
         if (result is null) return;
         var directory = Path.GetDirectoryName(result.Path)!;

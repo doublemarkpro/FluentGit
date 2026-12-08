@@ -47,7 +47,7 @@ internal static class HostedCredentials
     internal static void Save(HostedProject project, HostedApiCredential secret)
     {
         if (string.IsNullOrWhiteSpace(secret.Token) || secret.Token.Any(char.IsControl))
-            throw new ArgumentException("请输入有效的访问令牌。");
+            throw new ArgumentException(L.Text("请输入有效的访问令牌。"));
         var data = Marshal.StringToHGlobalUni(secret.Token);
         try
         {

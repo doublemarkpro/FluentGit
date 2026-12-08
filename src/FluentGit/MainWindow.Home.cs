@@ -16,11 +16,11 @@ internal sealed partial class MainWindow
         var hero = new Grid { Background = Brush("#123F36"), CornerRadius = new(14), MinHeight = 234, ColumnSpacing = 10 };
         hero.ColumnDefinitions.Add(StarCol()); hero.ColumnDefinitions.Add(new() { Width = new(.92, GridUnitType.Star) });
         var lead = new StackPanel { Padding = new(34, 26, 12, 26), VerticalAlignment = VerticalAlignment.Center, Spacing = 7 };
-        lead.Children.Add(Label("仓库中心", 38, "#F2FBF3", true));
-        var caption = Label("选择一个本地仓库，查看提交与工作区更改。", 15, "#C3D9CE");
+        lead.Children.Add(Label(L.Text("仓库中心"), 38, "#F2FBF3", true));
+        var caption = Label(L.Text("选择一个本地仓库，查看提交与工作区更改。"), 15, "#C3D9CE");
         caption.TextWrapping = TextWrapping.Wrap;
         lead.Children.Add(caption);
-        var open = Button("打开本地仓库", "\uE8E5", async (_, _) => await OpenFolderAsync());
+        var open = Button(L.Text("打开本地仓库"), "\uE8E5", async (_, _) => await OpenFolderAsync());
         open.Margin = new(0, 15, 0, 0); open.Background = Brush("#E4F3D8"); open.BorderThickness = new(0); open.Padding = new(16, 10, 16, 10);
         lead.Children.Add(open); Place(hero, lead);
         var sketch = BranchSketch(); Place(hero, sketch, column: 1);
@@ -43,12 +43,12 @@ internal sealed partial class MainWindow
             button.Click += async (_, _) => await action(); Chrome.Name(button, title);
             return button;
         }
-        Place(actions, ActionCard("克隆仓库", "从远程地址下载到本机", "\uE896", "#196B5B", "#DFF0E8", () => CreateAsync(true)));
-        Place(actions, ActionCard("新建仓库", "在本地目录初始化 Git", "\uE8F4", "#876126", "#F6ECD5", () => CreateAsync(false)), column: 1);
+        Place(actions, ActionCard(L.Text("克隆仓库"), L.Text("从远程地址下载到本机"), "\uE896", "#196B5B", "#DFF0E8", () => CreateAsync(true)));
+        Place(actions, ActionCard(L.Text("新建仓库"), L.Text("在本地目录初始化 Git"), "\uE8F4", "#876126", "#F6ECD5", () => CreateAsync(false)), column: 1);
         body.Children.Add(actions);
 
         var recentPanel = new StackPanel { Spacing = 12 };
-        recentPanel.Children.Add(Label("最近打开", 22, Ink, true));
+        recentPanel.Children.Add(Label(L.Text("最近打开"), 22, Ink, true));
         var list = new StackPanel { Spacing = 1 };
         var card = new Border { Background = Brush(Paper), BorderBrush = Brush(Line), BorderThickness = new(1), CornerRadius = new(10), Child = list };
         if (recent.Paths.Count == 0)
@@ -56,8 +56,8 @@ internal sealed partial class MainWindow
             var empty = Row(15); empty.Padding = new(21, 23, 21, 23);
             empty.Children.Add(Icon("\uE81C", 23, "#6E8D7F"));
             var words = new StackPanel { Spacing = 2 };
-            words.Children.Add(Label("暂无最近仓库", 14, Ink, true));
-            words.Children.Add(Label("打开过的仓库会显示在这里。", 12, Muted));
+            words.Children.Add(Label(L.Text("暂无最近仓库"), 14, Ink, true));
+            words.Children.Add(Label(L.Text("打开过的仓库会显示在这里。"), 12, Muted));
             empty.Children.Add(words); list.Children.Add(empty);
         }
         foreach (var path in recent.Paths)
@@ -71,12 +71,12 @@ internal sealed partial class MainWindow
             text.Children.Add(Label(path, 12, Muted)); entry.Children.Add(text);
             var pick = new Button { Content = entry, Padding = new(12, 9, 12, 9), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
                 BorderThickness = new(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-            Chrome.Name(pick, "打开 " + path);
+            Chrome.Name(pick, L.Text("打开 ") + path);
             pick.Click += async (_, _) => await OpenAsync(path);
             Place(grid, pick);
             var menu = new MenuFlyout();
-            menu.Items.Add(Item("从最近列表移除", () => { recent.Forget(path); ShowHome(); return Task.CompletedTask; }));
-            var more = IconButton("仓库选项", "\uE712", (_, _) => { }); more.Flyout = menu;
+            menu.Items.Add(Item(L.Text("从最近列表移除"), () => { recent.Forget(path); ShowHome(); return Task.CompletedTask; }));
+            var more = IconButton(L.Text("仓库选项"), "\uE712", (_, _) => { }); more.Flyout = menu;
             Place(grid, more, column: 1); list.Children.Add(grid);
         }
         recentPanel.Children.Add(card); body.Children.Add(recentPanel);
@@ -114,7 +114,7 @@ internal sealed partial class MainWindow
         Node(149,48,"#7ED6B7"); Node(218,48,"#7ED6B7"); Node(233,148,"#EBC187");
         void Tag(string text, double x, double y, string bg, string fg)
         {
-            var label = Label(text, 12, fg, true); label.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+            var label = Label(text, 12, fg, true);
             Add(new Border { Child = label, Background = Brush(bg), Padding = new(8, 2, 8, 3), CornerRadius = new(4) }, x, y);
         }
         Tag("main", 352, 65, "#CAEDA7", "#173E33"); Tag("feature", 155, 12, "#285F50", "#B4E4CE"); Tag("v1.0", 272, 135, "#4D5040", "#F4DAA9");

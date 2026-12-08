@@ -7,6 +7,7 @@ public sealed partial class GitRepository
     public string Root { get; }
     public bool IsBare { get; }
     private readonly string _gitDirectory;
+    private readonly string _commonDirectory;
     private readonly bool _reftable;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
@@ -15,15 +16,17 @@ public sealed partial class GitRepository
         Root = root;
         _gitDirectory = gitDirectory;
         var commonFile = Path.Combine(gitDirectory, "commondir");
-        var common = File.Exists(commonFile) ? Path.GetFullPath(File.ReadAllText(commonFile).Trim(), gitDirectory) : gitDirectory;
-        _reftable = Directory.Exists(Path.Combine(common, "reftable"));
+        _commonDirectory = File.Exists(commonFile) ? Path.GetFullPath(File.ReadAllText(commonFile).Trim(), gitDirectory) : gitDirectory;
+        _reftable = Directory.Exists(Path.Combine(_commonDirectory, "reftable"));
         IsBare = bare;
     }
+
+    public RepositoryChangeMonitor WatchChanges() => new(Root, _gitDirectory, _commonDirectory);
 
     public static async Task<GitRepository> OpenAsync(string path, CancellationToken cancellationToken = default)
     {
         var directory = Path.GetFullPath(path);
-        if (!Directory.Exists(directory)) throw new DirectoryNotFoundException($"目录不存在：{directory}");
+        if (!Directory.Exists(directory)) throw new DirectoryNotFoundException(L.Format($"目录不存在：{directory}"));
         var result = await GitProcess.RunAsync(directory,
             ["rev-parse", "--show-toplevel", "--absolute-git-dir"], cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0)
@@ -37,7 +40,7 @@ public sealed partial class GitRepository
             }
         }
         var paths = Lines(result.EnsureSuccess());
-        if (paths.Length != 2) throw new GitException("此目录没有可用的 Git 工作区。", -1);
+        if (paths.Length != 2) throw new GitException(L.Text("此目录没有可用的 Git 工作区。"), -1);
         return new GitRepository(Path.GetFullPath(paths[0]), Path.GetFullPath(paths[1]));
     }
 
@@ -222,9 +225,9 @@ public sealed partial class GitRepository
     {
         var blob = $"{RefArgument(revision)}:{path}";
         var size = await ReadAsync(["cat-file", "-s", blob], cancellationToken).ConfigureAwait(false);
-        if (long.Parse(size.Trim(), CultureInfo.InvariantCulture) > 2 * 1024 * 1024) return "文件超过 2 MB，无法预览。";
+        if (long.Parse(size.Trim(), CultureInfo.InvariantCulture) > 2 * 1024 * 1024) return L.Text("文件超过 2 MB，无法预览。");
         var content = await ReadAsync(["cat-file", "blob", blob], cancellationToken).ConfigureAwait(false);
-        return content.Contains('\0') ? "二进制文件" : content;
+        return content.Contains('\0') ? L.Text("二进制文件") : content;
     }
 
     public async Task<byte[]?> ImageBytesAsync(string revision, string path, CancellationToken cancellationToken = default)
@@ -238,7 +241,7 @@ public sealed partial class GitRepository
         // A merge's changes are relative to its first parent. Shallow boundaries and root commits have no visible parent.
         var line = await ReadAsync(["rev-list", "--parents", "-n", "1", RefArgument(revision), "--"], token).ConfigureAwait(false);
         var parts = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0) throw new GitException("找不到指定的提交。", -1);
+        if (parts.Length == 0) throw new GitException(L.Text("找不到指定的提交。"), -1);
         return parts.Length > 1 ? [parts[1], parts[0]] : [parts[0]];
     }
 
@@ -298,7 +301,7 @@ public sealed partial class GitRepository
     private static string RefArgument(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
-        if (value.StartsWith('-') || value.Contains('\0')) throw new ArgumentException("无效的 Git 引用名称。");
+        if (value.StartsWith('-') || value.Contains('\0')) throw new ArgumentException(L.Text("无效的 Git 引用名称。"));
         return value;
     }
 

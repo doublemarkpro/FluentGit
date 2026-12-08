@@ -7,10 +7,10 @@ public sealed partial class GitRepository
     public async Task<byte[]> ExportWorkingPatchAsync(IEnumerable<WorkingFile> files, bool staged, CancellationToken cancellationToken = default)
     {
         var selected = files.DistinctBy(f => f.Path).ToArray();
-        if (selected.Length == 0) throw new ArgumentException("请选择要导出的文件。");
+        if (selected.Length == 0) throw new ArgumentException(L.Text("请选择要导出的文件。"));
         var current = (await StatusAsync(cancellationToken).ConfigureAwait(false)).Files.ToHashSet();
         if (selected.Any(f => !current.Contains(f) || f.Conflict || !(staged ? f.Staged : f.Unstaged)))
-            throw new InvalidOperationException("所选文件的状态已改变或仍有冲突。请刷新后重试。");
+            throw new InvalidOperationException(L.Text("所选文件的状态已改变或仍有冲突。请刷新后重试。"));
 
         using var patch = new MemoryStream();
         // Keep rename pairs in the same invocation and stay below the Windows

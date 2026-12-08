@@ -18,26 +18,37 @@ internal sealed partial class MainWindow : Window
     private readonly StackPanel tabList = Row(5);
     private readonly ScrollViewer tabScroll = new();
     private readonly Button openTab;
+    private readonly Button tabPosition;
     private readonly Grid workspaceHost = new(), zoomHost = new();
+    private readonly Grid pages = new();
+    private FrameworkElement? homePage;
     private readonly MenuBar menuBar = new();
     internal ClientSettings Settings { get; } = ClientSettings.Load();
     private readonly Stack<string> closedTabs = new();
     private readonly ContentControl page = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-    private readonly TextBlock status = Label("就绪", 12, Muted);
+    private readonly TextBlock status = Label(L.Text("就绪"), 12, Muted);
     private readonly TextBlock pathLabel = Label("", 12, Muted);
     private readonly RecentRepositories recent = new();
     private readonly List<RepositoryPage> sessions = [];
-    private readonly ProgressBar progress = new() { IsIndeterminate = true, Height = 2, Visibility = Visibility.Collapsed };
+    private readonly ProgressBar progress = new() { Height = 2, Visibility = Visibility.Collapsed };
+    private readonly DispatcherTimer progressDelay = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private int pendingOperations;
     private readonly InfoBar message = new() { IsOpen = false, IsClosable = true, Margin = new(10, 2, 10, 4) };
     private readonly Button cancelNetwork = new() { Visibility = Visibility.Collapsed, Padding = new(8, 1, 8, 1), FontSize = 12 };
     private readonly List<(string Label, CancellationTokenSource Source)> networkRequests = [];
     private RepositoryPage? current;
     private int busyCount;
-    private DateTime lastActivated;
+    private bool windowWasInactive;
+    private readonly Windows.UI.ViewManagement.UISettings systemColors = new();
+    private Windows.UI.Color SystemAccent => systemColors.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
+    private void SystemColorsChanged(Windows.UI.ViewManagement.UISettings _, object args) =>
+        DispatcherQueue.TryEnqueue(() => { if (Settings.AccentColor == "system") ApplyPalette(); });
 
     internal MainWindow(string? initialPath)
     {
         Title = "FluentGit";
+        CodeTypeface.Apply(Settings);
+        Application.Current.Resources["HistoryCodeTypeface"] = CodeTypeface.History;
         GitDiagnostics.Enabled = Settings.TraceGit;
         var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         var area = display.WorkArea;
@@ -45,9 +56,12 @@ internal sealed partial class MainWindow : Window
         string icon = Path.Combine(AppContext.BaseDirectory, "Assets", "FluentGit.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
         for (int i = 0; i < 6; i++) frame.RowDefinitions.Add(i == 4 ? StarRow() : AutoRow());
+        frame.RowDefinitions[2].Height = new GridLength(2);
         var titleRow = new Grid { Height = 43, Padding = new(18, 0, 0, 0), Background = Brush(CanvasColor) };
         titleRow.ColumnDefinitions.Add(AutoCol()); titleRow.ColumnDefinitions.Add(AutoCol()); titleRow.ColumnDefinitions.Add(StarCol());
         var brand = Row(9);
+        tabPosition = IconButton(L.Text("切换仓库标签位置"), "\uE8A1", (_, _) => SetTabPosition(!Settings.VerticalTabs));
+        brand.Children.Add(tabPosition);
         brand.Children.Add(BrandMark(23));
         brand.Children.Add(Label("FluentGit", 16, Ink, true));
         titleRow.Children.Add(brand);
@@ -66,11 +80,17 @@ internal sealed partial class MainWindow : Window
         tabs.ColumnDefinitions.Add(AutoCol());
         tabScroll.Content = tabList;
         Place(tabs, tabScroll);
-        openTab = IconButton("打开仓库 (Ctrl+O)", "\uE8E5", async (_, _) => await OpenFolderAsync());
+        openTab = IconButton(L.Text("打开仓库 (Ctrl+O)"), "\uE8E5", async (_, _) => await OpenFolderAsync());
         Place(tabs, openTab, column: 1);
         Place(frame, progress, 2);
+        progressDelay.Tick += (_, _) =>
+        {
+            progressDelay.Stop();
+            if (pendingOperations > 0) { progress.Visibility = Visibility.Visible; progress.IsIndeterminate = true; }
+        };
         Place(frame, message, 3);
         workspaceHost.ColumnDefinitions.Add(AutoCol()); workspaceHost.ColumnDefinitions.Add(StarCol());
+        page.Content = pages;
         var zoomBox = new Viewbox { Stretch = Stretch.Uniform, Child = page };
         zoomHost.Children.Add(zoomBox); zoomHost.SizeChanged += (_, _) => UpdateZoom();
         Place(workspaceHost, zoomHost, column: 1); Place(frame, workspaceHost, 4);
@@ -81,13 +101,14 @@ internal sealed partial class MainWindow : Window
         live.Children.Add(status);
         cancelNetwork.Click += (_, _) => { if (networkRequests.LastOrDefault().Source is { } source) source.Cancel(); };
         live.Children.Add(cancelNetwork);
-        var activity = IconButton("操作记录", "\uE9D9", async (_, _) => await ActivityAsync()); activity.Height = 22; live.Children.Add(activity);
+        var activity = IconButton(L.Text("操作记录"), "\uE9D9", async (_, _) => await ActivityAsync()); activity.Height = 22; live.Children.Add(activity);
         pathLabel.HorizontalAlignment = HorizontalAlignment.Right;
         Place(footer, live); Place(footer, pathLabel, column: 1);
         Place(frame, footer, 5);
         Content = frame;
         BuildMenus(); ApplyAppearance(); DockTabs(); UpdateNotificationPolling();
         frame.ActualThemeChanged += (_, _) => ApplyPalette();
+        systemColors.ColorValuesChanged += SystemColorsChanged;
         SetKeys();
         ShowHome();
         frame.Loaded += async (_, _) =>
@@ -96,11 +117,13 @@ internal sealed partial class MainWindow : Window
         };
         Activated += async (_, args) =>
         {
-            if (args.WindowActivationState == WindowActivationState.Deactivated || current is null || busyCount != 0 ||
-                current.IsWorking || frame.XamlRoot is null || DateTime.UtcNow - lastActivated < TimeSpan.FromSeconds(2)) return;
-            lastActivated = DateTime.UtcNow;
-            await current.RefreshSafelyAsync();
+            if (args.WindowActivationState == WindowActivationState.Deactivated) { windowWasInactive = true; return; }
+            if (!windowWasInactive) return;
+            windowWasInactive = false;
+            if (current != null && busyCount == 0 && frame.XamlRoot != null && !DialogIsOpen())
+                await current.RefreshIfChangedAsync();
         };
+        Closed += (_, _) => { systemColors.ColorValuesChanged -= SystemColorsChanged; progressDelay.Stop(); foreach (var s in sessions) s.StopMonitoring(); };
     }
 
     private void SetKeys()
@@ -132,8 +155,10 @@ internal sealed partial class MainWindow : Window
 
     private void ShowHome()
     {
-        current = null; Title = "FluentGit"; message.IsOpen = false; pathLabel.Text = ""; status.Text = "就绪";
-        page.Content = Home(); DrawTabs();
+        if (current is not null) current.Visibility = Visibility.Collapsed;
+        current = null; Title = "FluentGit"; message.IsOpen = false; pathLabel.Text = ""; status.Text = L.Text("就绪");
+        if (homePage != null) pages.Children.Remove(homePage);
+        homePage = Home(); pages.Children.Add(homePage); DrawTabs();
     }
 
     private void DrawTabs()
@@ -141,8 +166,16 @@ internal sealed partial class MainWindow : Window
         tabList.Children.Clear();
         void AddTab(string name, string glyph, bool selected, Action choose, RepositoryPage? session = null)
         {
-            var group = Row(0);
-            var button = Button(name, glyph, (_, _) => choose());
+            var group = new Grid();
+            group.ColumnDefinitions.Add(StarCol()); group.ColumnDefinitions.Add(AutoCol());
+            var content = new Grid { ColumnSpacing = 7 };
+            content.ColumnDefinitions.Add(AutoCol()); content.ColumnDefinitions.Add(StarCol());
+            Place(content, Icon(glyph, 15, selected ? Green : Muted));
+            Place(content, Label(name, 13, selected ? Green : Ink, selected), column: 1);
+            var button = new Button { Content = content, Padding = new(9, 5, 9, 5), HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            Chrome.Name(button, name);
+            button.Click += (_, _) => choose();
             button.BorderThickness = new(0); button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             button.MaxWidth = 220;
             if (session is not null)
@@ -152,11 +185,11 @@ internal sealed partial class MainWindow : Window
             }
             group.Children.Add(button);
             if (session is not null)
-                group.Children.Add(IconButton("关闭 " + name, "\uE711", (_, _) => { if (!session.IsWorking) Close(session); }));
-            tabList.Children.Add(new Border { Child = group, Background = Brush(selected ? Paper : CanvasColor),
+                Place(group, IconButton(L.Text("关闭 ") + name, "\uE711", (_, _) => { if (!session.IsWorking) Close(session); }), column: 1);
+            tabList.Children.Add(new Border { Child = group, Background = Brush(selected ? Tint : CanvasColor),
                 CornerRadius = new(6), BorderBrush = Brush(selected ? Line : CanvasColor), BorderThickness = new(1) });
         }
-        AddTab("仓库中心", "\uE80F", current is null, ShowHome);
+        AddTab(L.Text("仓库中心"), "\uE80F", current is null, ShowHome);
         foreach (var session in sessions)
             AddTab(TabName(session), "\uE8B7", current == session, () => _ = ActivateAsync(session), session);
         UpdateMenus();
@@ -165,6 +198,8 @@ internal sealed partial class MainWindow : Window
     {
         int index = sessions.IndexOf(session);
         sessions.Remove(session);
+        session.StopMonitoring();
+        pages.Children.Remove(session);
         closedTabs.Push(session.Repository.Root);
         if (current == session)
         {
@@ -176,11 +211,16 @@ internal sealed partial class MainWindow : Window
 
     private async Task ActivateAsync(RepositoryPage session)
     {
-        current = session; page.Content = session; pathLabel.Text = session.Repository.Root;
-        Title = session.Name + " · FluentGit"; status.Text = "就绪"; message.IsOpen = false;
-        DrawTabs(); await session.RefreshSafelyAsync();
+        if (current == session) { await session.RefreshIfChangedAsync(); return; }
+        if (current != null) current.Visibility = Visibility.Collapsed;
+        if (homePage != null) homePage.Visibility = Visibility.Collapsed;
+        current = session;
+        session.Visibility = Visibility.Visible;
+        pathLabel.Text = session.Repository.Root;
+        Title = session.Name + " · FluentGit"; status.Text = L.Text("就绪"); message.IsOpen = false;
+        DrawTabs(); await session.RefreshIfChangedAsync();
     }
-    internal async Task OpenAsync(string path) => await RunAsync("打开仓库", async () => await OpenRepositoryAsync(await GitRepository.OpenAsync(path)));
+    internal async Task OpenAsync(string path) => await RunAsync(L.Text("打开仓库"), async () => await OpenRepositoryAsync(await GitRepository.OpenAsync(path)));
     private async Task OpenRepositoryAsync(GitRepository repository)
     {
         var session = sessions.Find(r => string.Equals(r.Repository.Root, repository.Root, StringComparison.OrdinalIgnoreCase));
@@ -188,38 +228,48 @@ internal sealed partial class MainWindow : Window
         {
             session = new RepositoryPage(this, repository);
             sessions.Add(session);
+            pages.Children.Add(session);
         }
         recent.Visit(repository.Root);
         await ActivateAsync(session);
     }
-    internal async Task RunAsync(string label, Func<Task> work)
+    private void BeginProgress() { if (++pendingOperations == 1) progressDelay.Start(); }
+    private void EndProgress()
+    {
+        if (--pendingOperations > 0) return;
+        progressDelay.Stop(); progress.IsIndeterminate = false; progress.Visibility = Visibility.Collapsed;
+    }
+    internal async Task RunAsync(string label, Func<Task> work, bool showProgress = false)
     {
         var operation = StartActivity(label);
-        busyCount++; progress.Visibility = Visibility.Visible; status.Text = label; message.IsOpen = false;
-        try { await work(); operation.Result = "完成"; status.Text = "就绪"; }
-        catch (OperationCanceledException) { operation.Result = "已取消"; status.Text = "已取消" + label; }
+        busyCount++;
+        if (showProgress) { BeginProgress(); status.Text = label; message.IsOpen = false; }
+        try { await work(); operation.Result = L.Text("完成"); status.Text = L.Text("就绪"); }
+        catch (OperationCanceledException) { operation.Result = L.Text("已取消"); status.Text = L.Format($"已取消{label}"); }
         catch (Exception ex)
         {
-            status.Text = label + "失败"; message.Title = status.Text;
+            status.Text = L.Format($"{label}失败"); message.Title = status.Text;
             message.Message = string.IsNullOrWhiteSpace(ex.Message) ? $"{ex.GetType().Name} (0x{ex.HResult:X8})" : ex.Message;
             message.Severity = InfoBarSeverity.Error; message.IsOpen = true;
-            operation.Result = "失败"; operation.Detail = message.Message;
+            operation.Result = L.Text("失败"); operation.Detail = message.Message;
         }
-        finally { operation.Finished = DateTimeOffset.Now; if (--busyCount == 0) progress.Visibility = Visibility.Collapsed; }
+        finally { operation.Finished = DateTimeOffset.Now; busyCount--; if (showProgress) EndProgress(); }
     }
 
     internal async Task NetworkAsync(string label, Func<CancellationToken, Task> work)
     {
         using var source = new CancellationTokenSource();
         networkRequests.Add((label, source));
-        cancelNetwork.Content = "取消" + label;
+        cancelNetwork.Content = L.Format($"取消{label}");
         cancelNetwork.Visibility = Visibility.Visible;
+        BeginProgress();
         try { await work(source.Token); }
         finally
         {
+            EndProgress();
             networkRequests.Remove((label, source));
             if (networkRequests.Count == 0) cancelNetwork.Visibility = Visibility.Collapsed;
-            else cancelNetwork.Content = "取消" + networkRequests[^1].Label;
+            else cancelNetwork.Content = L.Format($"取消{networkRequests[^1].Label}");
         }
     }
 
@@ -228,47 +278,47 @@ internal sealed partial class MainWindow : Window
         var picker = new FolderPicker(AppWindow.Id) { SettingsIdentifier = "local-repository" };
         return (await picker.PickSingleFolderAsync())?.Path;
     }
-    private async Task OpenFolderAsync() => await RunAsync("选择仓库", async () =>
+    private async Task OpenFolderAsync() => await RunAsync(L.Text("选择仓库"), async () =>
     {
         if (await PickFolderAsync() is string folder) await OpenRepositoryAsync(await GitRepository.OpenAsync(folder));
     });
-    private async Task OpenPathAsync() => await RunAsync("打开仓库", async () =>
+    private async Task OpenPathAsync() => await RunAsync(L.Text("打开仓库"), async () =>
     {
-        if (await PromptAsync("打开仓库", "本地目录", "打开", current?.Repository.Root ?? "") is string path)
+        if (await PromptAsync(L.Text("打开仓库"), L.Text("本地目录"), L.Text("打开"), current?.Repository.Root ?? "") is string path)
             await OpenRepositoryAsync(await GitRepository.OpenAsync(path));
     });
     internal async Task<bool> DialogAsync(string title, object content, string action)
     {
         var dialog = new ContentDialog { XamlRoot = frame.XamlRoot, Title = title, Content = content,
-            PrimaryButtonText = action, CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close, RequestedTheme = frame.ActualTheme };
+            PrimaryButtonText = action, CloseButtonText = L.Text("取消"), DefaultButton = ContentDialogButton.Close, RequestedTheme = frame.ActualTheme };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
     internal async Task<string?> PromptAsync(string title, string label, string action, string initial = "")
     {
         var input = new TextBox { Header = label, Text = initial, MinWidth = 330 };
         if (!await DialogAsync(title, input, action)) return null;
-        if (string.IsNullOrWhiteSpace(input.Text)) throw new ArgumentException("请输入" + label + "。");
+        if (string.IsNullOrWhiteSpace(input.Text)) throw new ArgumentException(L.Format($"请输入{label}。"));
         return input.Text.Trim();
     }
 
-    private async Task CreateAsync(bool clone) => await RunAsync(clone ? "克隆仓库" : "新建仓库", async () =>
+    private async Task CreateAsync(bool clone) => await RunAsync(clone ? L.Text("克隆仓库") : L.Text("新建仓库"), async () =>
     {
         var fields = new StackPanel { Spacing = 12, MinWidth = 370 };
-        var url = new TextBox { Header = "远程地址或本地源仓库", PlaceholderText = "https://…" };
+        var url = new TextBox { Header = L.Text("远程地址或本地源仓库"), PlaceholderText = "https://…" };
         if (clone) fields.Children.Add(url);
-        var path = new TextBox { Header = "目标目录", PlaceholderText = @"D:\Projects\my-project" };
-        var ignore = new ComboBox { Header = ".gitignore 模板", ItemsSource = GitRepository.IgnoreTemplates, SelectedIndex = 0 };
-        var browse = Button("选择目录", "\uE8E5", async (_, _) =>
+        var path = new TextBox { Header = L.Text("目标目录"), PlaceholderText = @"D:\Projects\my-project" };
+        var ignore = new ComboBox { Header = L.Text(".gitignore 模板"), ItemsSource = GitRepository.IgnoreTemplates, SelectedIndex = 0 };
+        var browse = Button(L.Text("选择目录"), "\uE8E5", async (_, _) =>
         {
             try { if (await PickFolderAsync() is string folder) path.Text = folder; }
             catch (Exception e) { path.PlaceholderText = e.Message; }
         });
         fields.Children.Add(path); fields.Children.Add(browse); if (!clone) fields.Children.Add(ignore);
-        if (!await DialogAsync(clone ? "克隆仓库" : "新建 Git 仓库", fields, clone ? "克隆" : "创建")) return;
+        if (!await DialogAsync(clone ? L.Text("克隆仓库") : L.Text("新建 Git 仓库"), fields, clone ? L.Text("克隆") : L.Text("创建"))) return;
         var target = path.Text.Trim();
-        if (!Path.IsPathFullyQualified(target)) throw new ArgumentException("请输入完整的目标目录路径。");
-        if (clone && string.IsNullOrWhiteSpace(url.Text)) throw new ArgumentException("请输入源仓库地址。");
-        if (clone) await NetworkAsync("克隆", async token => await OpenRepositoryAsync(await GitRepository.CloneAsync(url.Text.Trim(), target, token)));
+        if (!Path.IsPathFullyQualified(target)) throw new ArgumentException(L.Text("请输入完整的目标目录路径。"));
+        if (clone && string.IsNullOrWhiteSpace(url.Text)) throw new ArgumentException(L.Text("请输入源仓库地址。"));
+        if (clone) await NetworkAsync(L.Text("克隆"), async token => await OpenRepositoryAsync(await GitRepository.CloneAsync(url.Text.Trim(), target, token)));
         else
         {
             var repo = await GitRepository.InitAsync(target);
@@ -276,7 +326,7 @@ internal sealed partial class MainWindow : Window
             await OpenRepositoryAsync(repo);
             if (preserved)
             {
-                message.Title = "仓库已打开"; message.Message = "已保留目录中原有的 .gitignore。";
+                message.Title = L.Text("仓库已打开"); message.Message = L.Text("已保留目录中原有的 .gitignore。");
                 message.Severity = InfoBarSeverity.Informational; message.IsOpen = true;
             }
         }

@@ -18,7 +18,7 @@ public sealed partial class HistoryView
         await Task.WhenAll(previous, current);
         token.ThrowIfCancellationRequested();
         var versions = new GitImageComparison(new(previous.Result, file.Mark == "A" || parent == null), new(current.Result, file.Mark == "D"));
-        var pair = await ImageComparisonView.CreateAsync(versions, "更改前", "更改后", token);
+        var pair = await ImageComparisonView.CreateAsync(versions, L.Text("更改前"), L.Text("更改后"), token);
         _images = pair;
         _diffEmpty.Visibility = Visibility.Collapsed;
         Put(_preview, pair);

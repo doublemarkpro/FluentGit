@@ -8,7 +8,7 @@ using Windows.UI;
 
 namespace FluentGit;
 
-internal static class Chrome
+internal static partial class Chrome
 {
     internal const string Ink = "#172A27", Muted = "#526960", Green = "#117560",
         Line = "#D9E3DD", Paper = "#FFFFFF", CanvasColor = "#F4F7F4", Tint = "#DDF0E8";
@@ -28,19 +28,20 @@ internal static class Chrome
         ["#397DB6"]="#84BFF0", ["#B57039"]="#E5AF78", ["#AD587F"]="#E39CC1", ["#417C80"]="#8BD3D3"
     };
     internal static bool IsDark { get; private set; }
-    internal static void UseDark(bool enabled)
+    internal static void ApplyColors(bool enabled, Color accent)
     {
         IsDark = enabled;
-        foreach (var (key, brush) in Colors) brush.Color = Color(enabled ? DarkColors.GetValueOrDefault(key, key) : key);
+        SetAccent(accent);
+        foreach (var (key, brush) in Colors) brush.Color = ResolveColor(key);
     }
     internal static SolidColorBrush Brush(string hex)
     {
-        if (!Colors.TryGetValue(hex, out var brush)) Colors[hex] = brush = new(Color(IsDark ? DarkColors.GetValueOrDefault(hex, hex) : hex));
+        if (!Colors.TryGetValue(hex, out var brush)) Colors[hex] = brush = new(ResolveColor(hex));
         return brush;
     }
     internal static TextBlock Label(string value, double size = 14, string color = Ink, bool bold = false) =>
-        new() { Text = value, FontSize = size, Foreground = Brush(color), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        UiText.AtSize(new TextBlock { Text = value, Foreground = Brush(color), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, size);
 
     internal const string BranchGlyph = "git-branch";
     internal static IconElement Icon(string glyph, double size = 16, string color = Muted)
@@ -100,7 +101,7 @@ internal static class Chrome
         }
         Segment(9, 7, 9, 21); Segment(9, 17, 18.5, 10); Segment(18.5, 10, 18.5, 7);
         Node(9, 7, "#F0FBEE"); Node(9, 21, "#F0FBEE"); Node(18.5, 7, "#B9EE98");
-        return new Border { Width = size, Height = size, Background = new SolidColorBrush(Color(Green)), CornerRadius = new(size / 3.6),
+        return new Border { Width = size, Height = size, Background = Brush("#285F50"), CornerRadius = new(size / 3.6),
             Child = new Viewbox { Child = canvas } };
     }
 

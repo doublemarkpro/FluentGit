@@ -10,7 +10,7 @@ internal sealed record GitResult(int ExitCode, string Output, string Error)
     {
         if (ExitCode == 0) return Output;
         var message = string.IsNullOrWhiteSpace(Error) ? Output.Trim() : Error.Trim();
-        throw new GitException(string.IsNullOrEmpty(message) ? $"Git 退出，代码 {ExitCode}。" : message, ExitCode);
+        throw new GitException(string.IsNullOrEmpty(message) ? L.Format($"Git 退出，代码 {ExitCode}。") : message, ExitCode);
     }
 }
 
@@ -94,7 +94,7 @@ internal static class GitProcess
         try { process.Start(); }
         catch (Win32Exception ex)
         {
-            throw new GitException("无法启动 Git。请安装 Git for Windows 并检查 PATH。", -1, ex);
+            throw new GitException(L.Text("无法启动 Git。请安装 Git for Windows 并检查 PATH。"), -1, ex);
         }
 
         // Closing stdin and reading both pipes concurrently also works for a large patch or a long diff.

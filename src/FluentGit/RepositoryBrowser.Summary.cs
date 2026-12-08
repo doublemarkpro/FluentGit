@@ -10,14 +10,14 @@ internal sealed partial class RepositoryBrowser
     private async Task<FrameworkElement> ActivityPanelAsync(int id, RepositorySnapshot state)
     {
         var section = new StackPanel { Spacing = 10 };
-        section.Children.Add(Label("提交活动", 18, Ink, true));
+        section.Children.Add(Label(L.Text("提交活动"), 18, Ink, true));
         var filters = new Grid { ColumnSpacing = 10 };
         filters.ColumnDefinitions.Add(new() { Width = new(100) }); filters.ColumnDefinitions.Add(StarCol()); filters.ColumnDefinitions.Add(StarCol());
-        var period = new ComboBox { Header = "周期", ItemsSource = new[] { "近 12 周", "近 12 个月" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var period = new ComboBox { Header = L.Text("周期"), ItemsSource = new[] { L.Text("近 12 周"), L.Text("近 12 个月") }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var refs = state.Branches.Select(b => (b.Remote ? "refs/remotes/" : "refs/heads/") + b.Name).ToArray();
-        var branches = new ComboBox { Header = "分支", HorizontalAlignment = HorizontalAlignment.Stretch };
-        branches.Items.Add("所有引用"); foreach (var b in state.Branches) branches.Items.Add(b.Name); branches.SelectedIndex = 0;
-        var authors = new ComboBox { Header = "作者", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var branches = new ComboBox { Header = L.Text("分支"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        branches.Items.Add(L.Text("所有引用")); foreach (var b in state.Branches) branches.Items.Add(b.Name); branches.SelectedIndex = 0;
+        var authors = new ComboBox { Header = L.Text("作者"), HorizontalAlignment = HorizontalAlignment.Stretch };
         Place(filters, period); Place(filters, branches, column: 1); Place(filters, authors, column: 2); section.Children.Add(filters);
         var caption = Label("", 13, Muted); caption.TextWrapping = TextWrapping.Wrap;
         section.Children.Add(caption);
@@ -40,7 +40,7 @@ internal sealed partial class RepositoryBrowser
             var filter = authors.SelectedItem as ActivityAuthor;
             var values = series.Buckets.Select(b => b.Count(filter)).ToArray();
             var largest = Math.Max(1, values.Max());
-            caption.Text = $"{series.Buckets[0].Start:yyyy/MM/dd} – {series.Buckets[^1].End:yyyy/MM/dd}  ·  共 {values.Sum():N0} 次提交（本地提交日期）";
+            caption.Text = L.Format($"{series.Buckets[0].Start:yyyy/MM/dd} – {series.Buckets[^1].End:yyyy/MM/dd}  ·  共 {values.Sum():N0} 次提交（本地提交日期）");
             for (var i = 0; i < values.Length; i++)
             {
                 var bucket = series.Buckets[i]; var value = values[i];
@@ -52,13 +52,13 @@ internal sealed partial class RepositoryBrowser
                 column.Children.Add(count);
                 column.Children.Add(new Border { Height = value == 0 ? 1 : Math.Max(3, 91.0 * value / largest), Background = Brush(value == 0 ? Line : Green), CornerRadius = new(3, 3, 0, 0) });
                 Place(body, column);
-                var tick = Label(period.SelectedIndex == 0 ? $"{bucket.Start:M/d}" : $"{bucket.Start.Month}月", 11, Muted);
+                var tick = Label(period.SelectedIndex == 0 ? $"{bucket.Start:M/d}" : L.Format($"{bucket.Start.Month}月"), 11, Muted);
                 tick.HorizontalAlignment = HorizontalAlignment.Center; tick.Margin = new(0, 5, 0, 0);
                 Place(body, tick, row: 1);
                 var bar = new Button { Content = body, Background = Brush(CanvasColor), BorderThickness = new(0), Padding = new(0, 3, 0, 6),
                     HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
                     HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
-                var label = $"{bucket.Start:yyyy/MM/dd} – {bucket.End:yyyy/MM/dd}，共 {value:N0} 次提交";
+                var label = L.Format($"{bucket.Start:yyyy/MM/dd} – {bucket.End:yyyy/MM/dd}，共 {value:N0} 次提交");
                 Name(bar, label); ToolTipService.SetToolTip(bar, label);
                 bar.Click += (_, _) =>
                 {
@@ -80,7 +80,7 @@ internal sealed partial class RepositoryBrowser
                 var next = await repo.ActivityAsync((ActivityPeriod)period.SelectedIndex, revision, cancellationToken: mine.Token);
                 if (id != version || mine.IsCancellationRequested) return;
                 series = next; binding = true;
-                authors.Items.Clear(); authors.Items.Add("所有作者");
+                authors.Items.Clear(); authors.Items.Add(L.Text("所有作者"));
                 foreach (var a in series.Authors) authors.Items.Add(a);
                 authors.SelectedIndex = previous is null ? 0 : Array.IndexOf(series.Authors.ToArray(), previous) + 1;
                 binding = false; Draw();
@@ -90,8 +90,8 @@ internal sealed partial class RepositoryBrowser
         }
         await ReloadAsync();
         authors.SelectionChanged += (_, _) => Draw();
-        period.SelectionChanged += async (_, _) => await window.RunAsync("提交活动", ReloadAsync);
-        branches.SelectionChanged += async (_, _) => await window.RunAsync("提交活动", ReloadAsync);
+        period.SelectionChanged += async (_, _) => await window.RunAsync(L.Text("提交活动"), ReloadAsync);
+        branches.SelectionChanged += async (_, _) => await window.RunAsync(L.Text("提交活动"), ReloadAsync);
         return section;
     }
 }

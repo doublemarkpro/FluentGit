@@ -27,7 +27,7 @@ public sealed class HostedRequests
         }
         var first = project.ListUrl(azureId: azureId);
         var url = page ?? first;
-        if (!ValidPage(first, url)) throw new InvalidOperationException("分页地址与所选仓库的 API 不匹配。");
+        if (!ValidPage(first, url)) throw new InvalidOperationException(L.Text("分页地址与所选仓库的 API 不匹配。"));
         using var response = await RequestAsync(project, url, credential, token).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var json = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
@@ -37,7 +37,7 @@ public sealed class HostedRequests
         Uri? next = null;
         if (project.Service == HostingService.Bitbucket && Text(root, "next") is { Length: > 0 } link)
         {
-            if (!Uri.TryCreate(link, UriKind.Absolute, out next) || !ValidPage(first, next)) throw new InvalidOperationException("Bitbucket 返回了无效的分页地址。");
+            if (!Uri.TryCreate(link, UriKind.Absolute, out next) || !ValidPage(first, next)) throw new InvalidOperationException(L.Text("Bitbucket 返回了无效的分页地址。"));
         }
         else if (project.Service == HostingService.GitLab && response.Headers.TryGetValues("X-Next-Page", out var pages) &&
             int.TryParse(pages.FirstOrDefault(), out int pageNumber) && pageNumber > 0) next = project.ListUrl(pageNumber);
@@ -55,7 +55,7 @@ public sealed class HostedRequests
         request.Headers.Accept.ParseAdd("application/json"); request.Headers.UserAgent.ParseAdd("FluentGit/1.0");
         if (credential is not null)
         {
-            if (credential.Token.Any(char.IsControl)) throw new ArgumentException("访问令牌含无效字符，请重新设置。");
+            if (credential.Token.Any(char.IsControl)) throw new ArgumentException(L.Text("访问令牌含无效字符，请重新设置。"));
             if (project.Service == HostingService.GitLab) request.Headers.Add("PRIVATE-TOKEN", credential.Token);
             else if (project.Service == HostingService.Bitbucket && credential.Login.Length == 0) request.Headers.Authorization = new("Bearer", credential.Token);
             else request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
@@ -66,8 +66,8 @@ public sealed class HostedRequests
         using (response)
         {
             var message = (int)response.StatusCode is 401 or 403 or 404 || response.IsSuccessStatusCode
-                ? " 请检查仓库地址及托管账户的读取权限。" : "";
-            throw new InvalidOperationException($"{project.DisplayName} 返回 HTTP {(int)response.StatusCode}。" + message);
+                ? L.Text(" 请检查仓库地址及托管账户的读取权限。") : "";
+            throw new InvalidOperationException(L.Format($"{project.DisplayName} 返回 HTTP {(int)response.StatusCode}。") + message);
         }
     }
 
@@ -100,7 +100,7 @@ public sealed class HostedRequests
     private static int Id(JsonElement e, string key)
     {
         var id = e.GetProperty(key).GetInt32();
-        return id > 0 ? id : throw new InvalidDataException("服务返回了无效的请求编号。");
+        return id > 0 ? id : throw new InvalidDataException(L.Text("服务返回了无效的请求编号。"));
     }
     private static string Branch(string full) => full.StartsWith("refs/heads/", StringComparison.Ordinal) ? full["refs/heads/".Length..] : full;
     private static string Text(JsonElement element, params string[] keys)

@@ -54,24 +54,24 @@ public static class CustomActionTransfer
         if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("format", out var format))
         {
             if (format.GetString() != Format || !root.TryGetProperty("version", out var v) || v.GetInt32() != 1)
-                throw new InvalidDataException("无法识别此操作包的格式或版本。");
+                throw new InvalidDataException(L.Text("无法识别此操作包的格式或版本。"));
             return Native(root.GetProperty("actions"));
         }
         if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0 &&
             root[0].ValueKind == JsonValueKind.Object && (root[0].TryGetProperty("Id", out _) || root[0].TryGetProperty("id", out _)))
             return Native(root);
-        if (root.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object)) throw new InvalidDataException("操作包必须是 JSON 对象或数组。");
+        if (root.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object)) throw new InvalidDataException(L.Text("操作包必须是 JSON 对象或数组。"));
         return Fork(root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToArray() : [root]);
     }
 
     private static CustomActionImport Native(JsonElement array)
     {
-        var actions = array.Deserialize<List<CustomActionDefinition>>(Options) ?? throw new InvalidDataException("操作列表为空。");
+        var actions = array.Deserialize<List<CustomActionDefinition>>(Options) ?? throw new InvalidDataException(L.Text("操作列表为空。"));
         var ids = new HashSet<Guid>();
         foreach (var a in actions)
         {
             GitRepository.ValidateCustomAction(a, requireInstalled: false);
-            if (!ids.Add(a.Id)) throw new InvalidDataException("操作包包含重复的标识符。");
+            if (!ids.Add(a.Id)) throw new InvalidDataException(L.Text("操作包包含重复的标识符。"));
         }
         return new(actions.Select(a => a with { RepositoryRoot = null }).ToList(), []);
     }
@@ -85,22 +85,22 @@ public static class CustomActionTransfer
         var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
-            if (entry.ValueKind != JsonValueKind.Object) throw new InvalidDataException("自定义操作条目必须是对象。");
+            if (entry.ValueKind != JsonValueKind.Object) throw new InvalidDataException(L.Text("自定义操作条目必须是对象。"));
             if (entry.TryGetProperty("version", out var v) && !entry.TryGetProperty("name", out _))
             {
-                if (v.GetInt32() is not (1 or 2)) throw new InvalidDataException("不支持此 Fork 操作包版本。");
+                if (v.GetInt32() is not (1 or 2)) throw new InvalidDataException(L.Text("不支持此 Fork 操作包版本。"));
                 continue;
             }
-            var name = S(entry, "name") ?? "未命名操作";
+            var name = S(entry, "name") ?? L.Text("未命名操作");
             var target = S(entry, "target") ?? "repository";
             try
             {
-                if (target is not ("repository" or "revision" or "file" or "branch")) throw new InvalidDataException("不支持此运行上下文：" + target);
+                if (target is not ("repository" or "revision" or "file" or "branch")) throw new InvalidDataException(L.Text("不支持此运行上下文：") + target);
                 if (entry.TryGetProperty("action", out var direct)) Add(name, direct, default);
                 else if (entry.TryGetProperty("ui", out var ui) && ui.TryGetProperty("buttons", out var buttons))
                 {
                     var choices = buttons.EnumerateArray().Where(b => b.TryGetProperty("action", out var act) && S(act, "type") != "cancel").ToArray();
-                    if (choices.Length == 0) throw new InvalidDataException("没有可执行按钮。");
+                    if (choices.Length == 0) throw new InvalidDataException(L.Text("没有可执行按钮。"));
                     foreach (var button in choices)
                     {
                         var label = choices.Length == 1 ? name : $"{name} · {S(button, "title")}";
@@ -108,7 +108,7 @@ public static class CustomActionTransfer
                         catch (Exception ex) when (ex is ArgumentException or InvalidDataException) { result.Skipped.Add(label + " — " + ex.Message); }
                     }
                 }
-                else throw new InvalidDataException("没有可识别的 action 或 ui.buttons。");
+                else throw new InvalidDataException(L.Text("没有可识别的 action 或 ui.buttons。"));
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidDataException) { result.Skipped.Add(name + " — " + ex.Message); }
 
@@ -116,12 +116,12 @@ public static class CustomActionTransfer
             {
                 var type = S(act, "type");
                 if (act.TryGetProperty("waitForExit", out var wait) && wait.ValueKind == JsonValueKind.False)
-                    throw new InvalidDataException("该操作要求启动后立即返回。");
+                    throw new InvalidDataException(L.Text("该操作要求启动后立即返回。"));
                 var program = S(act, "path") ?? "";
                 var kind = type switch {
                     "process" when program is "$git" or "git" or "git.exe" => CustomActionKind.Git,
                     "process" => CustomActionKind.Program, "sh" => CustomActionKind.BashText,
-                    _ => throw new InvalidDataException("不支持的操作类型：" + type) };
+                    _ => throw new InvalidDataException(L.Text("不支持的操作类型：") + type) };
                 string? textLabel = null, textDefault = null, pathLabel = null, pathDefault = null;
                 var savePath = false;
                 var controls = new Dictionary<string, string>();
@@ -133,23 +133,23 @@ public static class CustomActionTransfer
                         i++;
                         if (S(field, "type") == "textBox" && S(field, "textBoxType") == "generic" && textLabel is null)
                         {
-                            textLabel = S(field, "title") ?? "输入文本"; textDefault = S(field, "text");
+                            textLabel = S(field, "title") ?? L.Text("输入文本"); textDefault = S(field, "text");
                             controls["$" + i + "{text}"] = "${input}";
                         }
                         else if (S(field, "type") == "textBox" && S(field, "textBoxType") == "filepath" && pathLabel is null &&
                             S(field, "dialogType") is "saveFile" or "openFile")
                         {
-                            pathLabel = S(field, "title") ?? "文件参数"; pathDefault = S(field, "filename");
+                            pathLabel = S(field, "title") ?? L.Text("文件参数"); pathDefault = S(field, "filename");
                             savePath = S(field, "dialogType") == "saveFile";
                             controls["$" + i + "{path}"] = "${pick:file}";
                         }
-                        else throw new InvalidDataException("包含无法转换的表单控件。");
+                        else throw new InvalidDataException(L.Text("包含无法转换的表单控件。"));
                     }
                 }
                 string Translate(string s)
                 {
                     foreach (var (key, value) in controls) s = s.Replace(key, value, StringComparison.Ordinal);
-                    if (Regex.IsMatch(s, @"\$\d+\{")) throw new InvalidDataException("包含无法转换的表单参数。");
+                    if (Regex.IsMatch(s, @"\$\d+\{")) throw new InvalidDataException(L.Text("包含无法转换的表单参数。"));
                     return Regex.Replace(s, @"\$(SHA|sha)\b", _ => "${sha}");
                 }
                 string[] args = kind == CustomActionKind.BashText ? [] : WindowsArguments(S(act, "args") ?? "").Select(Translate).ToArray();
@@ -171,7 +171,7 @@ public static class CustomActionTransfer
     {
         if (string.IsNullOrWhiteSpace(commandLine)) return [];
         var block = CommandLineToArgvW("program " + commandLine, out var count);
-        if (block == IntPtr.Zero) throw new InvalidDataException("无法解析 Windows 参数。");
+        if (block == IntPtr.Zero) throw new InvalidDataException(L.Text("无法解析 Windows 参数。"));
         try
         {
             return Enumerable.Range(1, count - 1).Select(i => Marshal.PtrToStringUni(Marshal.ReadIntPtr(block, i * IntPtr.Size))!).ToArray();

@@ -19,7 +19,7 @@ public sealed partial class GitRepository
             foreach (var file in status.Files.Where(f => selected.Contains(f.Path)))
                 if ((stage ? file.WorkTreeStatus : file.IndexStatus) == 'R' && file.OriginalPath is { } original)
                     targets.Add(original);
-            if (targets.Any(p => string.IsNullOrEmpty(p) || p.Contains('\0'))) throw new ArgumentException("无效的文件路径。");
+            if (targets.Any(p => string.IsNullOrEmpty(p) || p.Contains('\0'))) throw new ArgumentException(L.Text("无效的文件路径。"));
             var stdin = string.Join('\0', targets) + '\0';
             string[] args = stage
                 ? ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"]
@@ -32,7 +32,7 @@ public sealed partial class GitRepository
 
     public Task StagePatchAsync(string patch, bool reverse = false, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(patch)) throw new ArgumentException("补丁不能为空。", nameof(patch));
+        if (string.IsNullOrWhiteSpace(patch)) throw new ArgumentException(L.Text("补丁不能为空。"), nameof(patch));
         var args = new List<string> { "apply", "--cached", "--recount", "--whitespace=nowarn", "--unidiff-zero" };
         if (reverse) args.Add("--reverse");
         args.Add("-");
@@ -41,7 +41,7 @@ public sealed partial class GitRepository
 
     public Task CommitAsync(string message, bool amend = false, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(message)) throw new ArgumentException("请输入提交说明。", nameof(message));
+        if (string.IsNullOrWhiteSpace(message)) throw new ArgumentException(L.Text("请输入提交说明。"), nameof(message));
         var args = new List<string> { "commit", "-F", "-" };
         if (amend) args.Add("--amend");
         return CommandAsync(args, cancellationToken, message);
@@ -140,7 +140,7 @@ public sealed partial class GitRepository
         => WriteAsync(async () =>
         {
             var entries = Fields(await ReadAsync(["ls-files", "-u", "-z", "--", path], cancellationToken).ConfigureAwait(false));
-            if (entries.Length == 0) throw new GitException("该文件已无待解决的冲突。", -1);
+            if (entries.Length == 0) throw new GitException(L.Text("该文件已无待解决的冲突。"), -1);
             var wantedStage = ours ? " 2" : " 3";
             if (entries.Any(entry => entry[..entry.IndexOf('\t')].EndsWith(wantedStage, StringComparison.Ordinal)))
             {
@@ -160,7 +160,7 @@ public sealed partial class GitRepository
     private Task FinishOperationAsync(string action, CancellationToken token)
         => WriteAsync(async () =>
         {
-            var operation = await CurrentOperationAsync(token).ConfigureAwait(false) ?? throw new GitException("当前没有进行中的合并、变基或提交操作。", -1);
+            var operation = await CurrentOperationAsync(token).ConfigureAwait(false) ?? throw new GitException(L.Text("当前没有进行中的合并、变基或提交操作。"), -1);
             await ReadAsync([operation, action], token).ConfigureAwait(false);
         }, token);
 
