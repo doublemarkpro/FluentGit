@@ -39,7 +39,11 @@ public sealed partial class HistoryView : UserControl
     private int _readCount;
     private bool _canLoadMore, _isReading, _ignoreSearch;
     private bool? _showAuthor, _showDate;
-    private GitCommit? Selected => (_history.SelectedItem as HistoryGraphRow)?.Commit;
+    // SelectionChanged preserves click order even when the graph is sorted newest first.
+    private readonly List<HistoryGraphRow> _selection = [];
+    private bool _restoringSelection;
+    private GitCommit? Selected => _selection.Count == 1 ? _selection[0].Commit : null;
+    private string[] SelectionHashes() => _selection.Select(row => row.Commit.Hash).ToArray();
 
     public HistoryView()
     {
@@ -83,7 +87,20 @@ public sealed partial class HistoryView : UserControl
         var header = new Border { Background = HistoryVisuals.Canvas, BorderBrush = Stroke, BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(12, 7, 12, 7), Child = columns };
         Put(panel, header);
-        _history.SelectionChanged += async (_, _) => await SelectCommitAsync();
+        _history.SelectionMode = ListViewSelectionMode.Extended;
+        _history.IsMultiSelectCheckBoxEnabled = false;
+        foreach (var key in new[] { "ListViewItemBackgroundSelected", "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundSelectedPressed" })
+            _history.Resources[key] = Chrome.Brush(Chrome.Tint);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_history, L.Text("按住 Ctrl 再选一条提交以比较两个版本"));
+        ToolTipService.SetToolTip(header, L.Text("按住 Ctrl 再选一条提交以比较两个版本"));
+        _history.SelectionChanged += async (_, e) =>
+        {
+            foreach (var row in e.RemovedItems.OfType<HistoryGraphRow>()) _selection.Remove(row);
+            _selection.AddRange(e.AddedItems.OfType<HistoryGraphRow>());
+            if (_restoringSelection) return;
+            if (_selection.Count == 2) ShowInspector(true);
+            await SelectCommitAsync();
+        };
         Shortcut(_history, Windows.System.VirtualKey.Space, Windows.System.VirtualKeyModifiers.None, CommitInfoAsync);
         Shortcut(_history, Windows.System.VirtualKey.Left, Windows.System.VirtualKeyModifiers.None, () => SetFolded(true));
         Shortcut(_history, Windows.System.VirtualKey.Right, Windows.System.VirtualKeyModifiers.None, () => SetFolded(false));
@@ -91,7 +108,8 @@ public sealed partial class HistoryView : UserControl
         _history.RightTapped += (_, args) =>
         {
             if (args.OriginalSource is not DependencyObject origin || ItemAt(origin, _history) is not ListViewItem item) return;
-            _history.SelectedItem = _history.ItemFromContainer(item);
+            if (_history.ItemFromContainer(item) is not HistoryGraphRow row) return;
+            SelectOnly(row);
             var menu = CommitMenu();
             if (menu != null) menu.ShowAt(_history, new FlyoutShowOptions { Position = args.GetPosition(_history) });
             args.Handled = true;
@@ -166,7 +184,7 @@ public sealed partial class HistoryView : UserControl
     {
         if (_repository is not { } repo || (!reset && (_isReading || !_canLoadMore))) return;
         if (_standaloneLayout) SetStandaloneLayout(false);
-        var selected = Selected?.Hash;
+        var selected = SelectionHashes();
         var previousCount = _matches.Count;
         var token = Renew(ref _query, _outerToken);
         if (reset)
@@ -210,7 +228,7 @@ public sealed partial class HistoryView : UserControl
                 _matches.AddRange(page.Where(c => metadata.Contains(c.Hash) || paths.Contains(c.Hash)));
                 if (term.Length > 0) _count.Text = L.Format($"已检索 {_readCount:N0} 条提交");
             }
-            ShowRows(selected);
+            ShowRows(reset ? selected : SelectionHashes());
             if (!reset && previousCount < _history.Items.Count)
                 _history.ScrollIntoView(_history.Items[previousCount], ScrollIntoViewAlignment.Leading);
             else if (keepExtent && _history.SelectedItem != null)
@@ -236,7 +254,14 @@ public sealed partial class HistoryView : UserControl
         new[] { commit.Subject, commit.Body, commit.Hash, commit.Author, commit.Email, commit.Refs }
             .Any(value => value.Contains(term, StringComparison.OrdinalIgnoreCase));
 
-    private void ShowRows(string? selection)
+    private void SelectOnly(HistoryGraphRow row)
+    {
+        if (_selection.Count == 1 && _selection[0] == row) return;
+        _history.SelectedItems.Clear();
+        _history.SelectedItems.Add(row);
+    }
+
+    private void ShowRows(IReadOnlyList<string> selection)
     {
         var graph = new HistoryGraph();
         var filtered = _search.Text.Trim().Length > 0 || _fileScope != null;
@@ -252,8 +277,18 @@ public sealed partial class HistoryView : UserControl
             row.GraphWidth = width;
             row.SetColumns(_authorColumn.Visibility, _dateColumn.Visibility);
         }
-        _history.ItemsSource = rows;
-        _history.SelectedItem = rows.Find(row => row.Commit.Hash == selection) ?? rows.FirstOrDefault();
+        var byHash = rows.ToLookup(row => row.Commit.Hash);
+        _restoringSelection = true;
+        try
+        {
+            _history.SelectedItems.Clear();
+            _history.ItemsSource = rows;
+            foreach (var hash in selection)
+                if (byHash[hash].FirstOrDefault() is { } row) _history.SelectedItems.Add(row);
+            if (_history.SelectedItems.Count == 0 && rows.Count > 0) _history.SelectedItems.Add(rows[0]);
+        }
+        finally { _restoringSelection = false; }
+        _ = SelectCommitAsync();
     }
 
     private static CancellationToken Renew(ref CancellationTokenSource? source, CancellationToken parent)

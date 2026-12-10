@@ -18,6 +18,9 @@ public sealed partial class HistoryView
     private readonly ListView _diff = List(DiffTemplate(false));
     private readonly Button _fileMenu = Icon("\uE712", L.Text("文件操作"));
     private readonly Button _layout = Icon("\uE8A9", L.Text("切换统一或并排差异"));
+    private readonly Button _commitInfo = Icon("\uE946", L.Text("完整提交信息"));
+    private readonly Button _commitActions = Icon("\uE712", L.Text("提交操作"));
+    private GitComparison? _comparison;
     private readonly Grid _inspector = new();
     private readonly Grid _preview = new();
     private bool _split, _blame;
@@ -37,12 +40,10 @@ public sealed partial class HistoryView
         caption.Children.Add(_subject);
         caption.Children.Add(_byline);
         Put(top, caption);
-        var info = Icon("\uE946", L.Text("完整提交信息"));
-        info.Click += async (_, _) => await CommitInfoAsync();
-        Put(top, info, col: 1);
-        var actions = Icon("\uE712", L.Text("提交操作"));
-        actions.Click += (_, _) => CommitMenu()?.ShowAt(actions);
-        Put(top, actions, col: 2);
+        _commitInfo.Click += async (_, _) => await CommitInfoAsync();
+        Put(top, _commitInfo, col: 1);
+        _commitActions.Click += (_, _) => CommitMenu()?.ShowAt(_commitActions);
+        Put(top, _commitActions, col: 2);
         Put(_inspector, top);
 
         var body = Grid(Star(0.30), Auto, Star(0.70));
@@ -95,7 +96,7 @@ public sealed partial class HistoryView
         _diff.SelectionMode = ListViewSelectionMode.Extended;
         _diff.RightTapped += (_, e) =>
         {
-            if (_patch == null || e.OriginalSource is not DependencyObject source || ItemAt(source, _diff) is not ListViewItem row) return;
+            if (Selected == null || _patch == null || e.OriginalSource is not DependencyObject source || ItemAt(source, _diff) is not ListViewItem row) return;
             var item = _diff.ItemFromContainer(row);
             if (!_diff.SelectedItems.Contains(item)) { _diff.SelectedItems.Clear(); _diff.SelectedItems.Add(item); }
             var menu = new MenuFlyout();
@@ -125,19 +126,35 @@ public sealed partial class HistoryView
     {
         var token = Renew(ref _detailRead, _outerToken);
         _fileRead?.Cancel();
+        _comparison = null;
         _files.ItemsSource = null;
-        var commit = Selected;
-        _inspectEmpty.Visibility = commit == null ? Visibility.Visible : Visibility.Collapsed;
-        _inspector.Visibility = commit == null ? Visibility.Collapsed : Visibility.Visible;
-        if (commit == null || _repository is not { } repo) return;
-        _subject.Text = commit.Subject;
-        ToolTipService.SetToolTip(_subject, commit.Subject);
-        _byline.Text = $"{commit.Author}   ·   {commit.Date.ToLocalTime():yyyy-MM-dd HH:mm}   ·   {commit.ShortHash}";
+        var comparing = _selection.Count == 2;
+        var show = _selection.Count is 1 or 2;
+        _inspectEmpty.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        _inspector.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _inspectEmpty.Text = _selection.Count > 2 ? L.Text("保留两条提交以比较差异") : L.Text("选择一条提交以查看详情");
+        if (!show || _repository is not { } repo) return;
+        var commit = _selection[0].Commit;
+        var target = comparing ? _selection[1].Commit : null;
+        _commitInfo.Visibility = _commitActions.Visibility = comparing ? Visibility.Collapsed : Visibility.Visible;
+        _subject.Text = target == null ? commit.Subject : L.Format($"比较提交  {commit.ShortHash} → {target.ShortHash}");
+        _byline.Text = target == null ? $"{commit.Author}   ·   {commit.Date.ToLocalTime():yyyy-MM-dd HH:mm}   ·   {commit.ShortHash}"
+            : $"{commit.Subject}   →   {target.Subject}";
+        ToolTipService.SetToolTip(_subject, _subject.Text);
+        ToolTipService.SetToolTip(_byline, _byline.Text);
         _filesLabel.Text = L.Text("更改文件");
-        _diffEmpty.Text = L.Text("正在读取文件…");
+        ShowDiffMessage(L.Text("正在读取文件…"));
         try
         {
-            var changes = IsStash(commit) ? await repo.StashFilesAsync(commit.Hash, token) : await repo.CommitFilesAsync(commit.Hash, token);
+            IReadOnlyList<CommitFile> changes;
+            if (target != null)
+            {
+                var comparison = await repo.CompareAsync(commit.Hash, target.Hash, token);
+                token.ThrowIfCancellationRequested();
+                _comparison = comparison;
+                changes = comparison.Files;
+            }
+            else changes = IsStash(commit) ? await repo.StashFilesAsync(commit.Hash, token) : await repo.CommitFilesAsync(commit.Hash, token);
             token.ThrowIfCancellationRequested();
             var folder = _directoryScope && !string.IsNullOrEmpty(_fileScope) ? _fileScope.TrimEnd('/') + "/" : null;
             var files = changes.Where(x => folder == null || x.Path.StartsWith(folder, StringComparison.Ordinal) ||
@@ -161,10 +178,25 @@ public sealed partial class HistoryView
         _layout.IsEnabled = false;
         _fileTitle.Text = file == null ? L.Text("文件差异") : (_blame ? L.Text("逐行追溯  ·  ") : "") + file.Path;
         ToolTipService.SetToolTip(_fileTitle, file?.Path ?? L.Text("文件差异"));
-        ShowDiffMessage(file == null ? L.Text("这条提交没有文件改动") : L.Text("正在读取…"));
-        if (file == null || Selected is not { } commit || _repository is not { } repo) return;
+        var comparison = _comparison;
+        if (comparison != null && file?.OriginalPath is { } original)
+        {
+            _fileTitle.Text = $"{original} → {file.Path}";
+            ToolTipService.SetToolTip(_fileTitle, _fileTitle.Text);
+        }
+        ShowDiffMessage(file != null ? L.Text("正在读取…") : comparison != null ? L.Text("所选范围没有文件差异") : L.Text("这条提交没有文件改动"));
+        if (file == null || _repository is not { } repo) return;
         try
         {
+            if (comparison != null)
+            {
+                if (ImageComparisonView.Supports(file.Path) || ImageComparisonView.Supports(file.OriginalPath))
+                    await ShowImagesAsync(repo, comparison.LeftHash, file, comparison.RightHash, token);
+                else
+                    await ShowPatchAsync(repo.ComparisonDiffAsync(comparison, new(file.Path, file.Status, file.OriginalPath), token), token);
+                return;
+            }
+            if (Selected is not { } commit) return;
             var version = IsStash(commit) ? await repo.StashFileRevisionAsync(commit.Hash, file.Path, token) : commit.Hash;
             token.ThrowIfCancellationRequested();
             if (_blame)
@@ -179,19 +211,24 @@ public sealed partial class HistoryView
             }
             else if (ImageComparisonView.Supports(file.Path) || ImageComparisonView.Supports(file.OriginalPath))
             {
-                await ShowImagesAsync(repo, commit, file, version, token);
+                await ShowImagesAsync(repo, commit.Parents.FirstOrDefault(), file, version, token);
             }
             else
             {
-                var patch = await repo.CommitDiffAsync(version, file.Path, token);
-                token.ThrowIfCancellationRequested();
-                _patch = patch;
-                _layout.IsEnabled = true;
-                BindPatch();
+                await ShowPatchAsync(repo.CommitDiffAsync(version, file.Path, token), token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) { if (!token.IsCancellationRequested) ShowDiffMessage(ex.Message); }
+    }
+
+    private async Task ShowPatchAsync(Task<string> read, CancellationToken token)
+    {
+        var patch = await read;
+        token.ThrowIfCancellationRequested();
+        _patch = patch;
+        _layout.IsEnabled = true;
+        BindPatch();
     }
 
     private void BindPatch()
@@ -227,6 +264,13 @@ public sealed partial class HistoryView
     private MenuFlyout MakeFileMenu()
     {
         var menu = new MenuFlyout();
+        if (_comparison != null && SelectedFile is { } comparedFile)
+        {
+            MenuItem(menu, L.Text("复制文件路径"), () => { Copy(comparedFile.Path); return Task.CompletedTask; });
+            if (_patch is { Length: > 0 } comparedPatch)
+                MenuItem(menu, L.Text("复制差异"), () => { Copy(comparedPatch); return Task.CompletedTask; });
+            return menu;
+        }
         if (SelectedFile is not { } file || Selected is not { } commit) return menu;
         MenuItem(menu, L.Text("查看文件历史"), async () =>
         {

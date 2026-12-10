@@ -55,7 +55,7 @@ public sealed partial class HistoryView
     {
         _foldDefault = fold;
         _foldOverrides.Clear();
-        ShowRows(Selected?.Hash);
+        ShowRows(SelectionHashes());
         return SaveGraphDisplayAsync();
     }
 
@@ -63,7 +63,7 @@ public sealed partial class HistoryView
     {
         if (Selected is not { } commit || commit.Parents.Count <= 1 || _firstParent || _fileScope != null || _search.Text.Trim().Length > 0) return Task.CompletedTask;
         if (fold == _foldDefault) _foldOverrides.Remove(commit.Hash); else _foldOverrides.Add(commit.Hash);
-        ShowRows(commit.Hash);
+        ShowRows([commit.Hash]);
         _history.ScrollIntoView(_history.SelectedItem);
         return SaveGraphDisplayAsync();
     }
@@ -113,7 +113,7 @@ public sealed partial class HistoryView
             row = _history.Items.OfType<HistoryGraphRow>().FirstOrDefault(r => r.Commit.Hash == hash);
         }
         if (row == null) return;
-        _history.SelectedItem = row;
+        SelectOnly(row);
         _history.ScrollIntoView(row, ScrollIntoViewAlignment.Leading);
         _history.Focus(FocusState.Programmatic);
     }

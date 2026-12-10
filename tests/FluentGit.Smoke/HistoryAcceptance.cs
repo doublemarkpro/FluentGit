@@ -27,6 +27,11 @@ internal static class HistoryAcceptance
         await repo.MergeAsync("side");
         var merged = await repo.ResolveCommitAsync("HEAD");
 
+        var branchPair = await repo.CompareAsync(side, "HEAD^1");
+        Check(branchPair.Files.Any(f => f.Path == "topic.txt" && f.Status == "D") &&
+            branchPair.Files.Any(f => f.Path == "main.txt" && f.Status == "A"),
+            "comparison follows selection direction across divergent branches");
+
         var folder = await repo.HistoryAsync("main", file: "目录", directory: true);
         Check(folder.Select(c => c.Subject).SequenceEqual(["nested", "initial"]), "recursive directory history");
         Check(folder.All(c => c.Committer.Length != 0 && c.CommitterDate != default), "committer identity and timestamp");
@@ -113,6 +118,13 @@ internal static class HistoryAcceptance
         var kept = (await repo.SnapshotAsync()).Changes.Single(f => f.Path == "other.txt");
         Check(kept.Staged && !kept.Unstaged && File.ReadAllText(Path.Combine(repo.Root, "other.txt")) == "index", "keep-index stash");
         Check(File.Exists(Path.Combine(repo.Root, untracked)), "tracked-only stash preserves untracked files");
+        var baseHash = await repo.ResolveCommitAsync("HEAD");
+        await Commit("[a].txt", "literal name");
+        var targetHash = await Commit("a.txt", "similar name");
+        var literalPair = await repo.CompareAsync(baseHash, targetHash);
+        var literalPatch = await repo.ComparisonDiffAsync(literalPair, literalPair.Files.Single(f => f.Path == "[a].txt"));
+        Check(literalPatch.Contains("+literal name") && !literalPatch.Contains("+similar name"),
+            "selecting a filename with brackets only shows that file's comparison");
         await GraphReferenceVisibilityAsync(scratch);
         await LineHistoryAcceptanceAsync(scratch);
         Console.WriteLine("History acceptance passed.");

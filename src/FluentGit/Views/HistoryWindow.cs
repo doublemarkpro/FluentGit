@@ -39,7 +39,7 @@ public sealed partial class HistoryView
         };
         _detailWindows.Add(window);
         window.Activate();
-        child.ShowRows(commit.Hash);
+        child.ShowRows([commit.Hash]);
         return Task.CompletedTask;
     }
 
