@@ -45,6 +45,9 @@ internal sealed partial class MainWindow
         }
         Place(actions, ActionCard(L.Text("克隆仓库"), L.Text("从远程地址下载到本机"), "\uE896", "#196B5B", "#DFF0E8", () => CreateAsync(true)));
         Place(actions, ActionCard(L.Text("新建仓库"), L.Text("在本地目录初始化 Git"), "\uE8F4", "#876126", "#F6ECD5", () => CreateAsync(false)), column: 1);
+        actions.RowDefinitions.Add(AutoRow()); actions.RowDefinitions.Add(AutoRow()); actions.RowSpacing = 10;
+        var development = ActionCard(L.Text("开发活动"), L.Text("按时间线和日历查看多个仓库的提交"), "\uE787", "#355E86", "#E9F0F6", ShowDevelopmentActivityAsync);
+        Grid.SetColumnSpan(development, 2); Place(actions, development, row: 1);
         body.Children.Add(actions);
 
         var recentPanel = new StackPanel { Spacing = 12 };

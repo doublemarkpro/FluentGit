@@ -2,6 +2,8 @@ using System.Text.Json;
 
 namespace FluentGit;
 
+internal sealed record ActivityRepository(string Alias, bool Selected, int Color);
+
 internal sealed class ClientSettings
 {
     public string Language { get; set; } = "zh-CN";
@@ -18,6 +20,7 @@ internal sealed class ClientSettings
     public bool PollNotifications { get; set; }
     public bool TraceGit { get; set; }
     public bool? IncludePreviewUpdates { get; set; }
+    public Dictionary<string, ActivityRepository> ActivityRepositories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, List<string>> Workspaces { get; set; } = [];
     public Dictionary<string, string[]> Collapsed { get; set; } = [];
     public Dictionary<string, string[]> PinnedRefs { get; set; } = [];
@@ -30,6 +33,7 @@ internal sealed class ClientSettings
         try
         {
             var s = JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(FileName)) ?? new();
+            s.ActivityRepositories = new(s.ActivityRepositories ?? [], StringComparer.OrdinalIgnoreCase);
             s.Zoom = Math.Clamp(s.Zoom, 70, 160); s.Workspaces ??= []; s.Collapsed ??= []; s.PinnedRefs ??= [];
             return s;
         }

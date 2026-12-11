@@ -115,7 +115,8 @@ internal sealed partial class RepositoryPage
     internal Task CustomActionsAsync() => MutateAsync(L.Text("自定义操作"),
         () => CustomActionsDialog.RunAsync(XamlRoot, Repository, view == "changes" ? changes.SelectedChangePath : null, revision));
     internal Task ShowToolAsync(string tool) { browser.SelectTool(tool); return NavigateAsync("tools"); }
-    internal async Task ShowHeadAsync() { await ShowAsync("history"); await history.JumpToAsync("HEAD"); }
+    internal Task ShowHeadAsync() => ShowCommitAsync("HEAD");
+    internal async Task ShowCommitAsync(string revision) { await ShowAsync("history"); await history.JumpToAsync(revision); }
     internal async Task GraphOptionsAsync() { if (view != "history") await ShowAsync("history"); history.ShowHistoryOptions(head); }
     internal async Task ToggleDetailsAsync() { if (view != "history") await ShowAsync("history"); history.ToggleInspector(); }
     internal async Task BisectAsync() { if (view != "history") await ShowAsync("history"); await history.BisectDialogAsync(); }

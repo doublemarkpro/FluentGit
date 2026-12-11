@@ -67,7 +67,8 @@ public sealed record PublishedRelease(string Tag, bool IsNewer, Uri Page)
             var prefix = $"/{Repository}/releases/tag/";
             if (uri?.Scheme != "https" || uri.Host != "github.com" || !uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
                 throw new InvalidDataException(L.Text("无法识别 GitHub 发布标签中的版本号。"));
-            return Compare(Uri.UnescapeDataString(uri.AbsolutePath[prefix.Length..]), installed);
+            var stable = Compare(Uri.UnescapeDataString(uri.AbsolutePath[prefix.Length..]), installed);
+            return await WithVerifiedInstallerAsync(client, stable, cancellationToken).ConfigureAwait(false);
         }
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
@@ -100,8 +101,13 @@ public sealed record PublishedRelease(string Tag, bool IsNewer, Uri Page)
         }
         if (latest == null && feed.Root.Elements(atom + "entry").Any())
             throw new InvalidDataException(L.Text("无法识别 GitHub 发布标签中的版本号。"));
-        if (latest is not { IsNewer: true }) return latest;
-        // Atom has release notes but no asset list. Offer in-app installation only for a verifiable package.
+        return latest == null ? null : await WithVerifiedInstallerAsync(client, latest, token).ConfigureAwait(false);
+    }
+
+    // Both public fallbacks identify the release without returning its assets.
+    private static async Task<PublishedRelease> WithVerifiedInstallerAsync(HttpClient client, PublishedRelease latest, CancellationToken token)
+    {
+        if (!latest.IsNewer) return latest;
         foreach (string extension in new[] { "exe", "msi" })
         {
             string name = InstallerFileName(latest.Tag, extension);

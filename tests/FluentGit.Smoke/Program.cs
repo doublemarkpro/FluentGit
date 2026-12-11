@@ -10,6 +10,7 @@ internal static class Program
         {
             IsolateGit(scratch.FullName);
             await ReleaseAcceptance.RunAsync();
+            await DevelopmentActivityAcceptance.RunAsync(scratch.FullName);
             await CheckSourceHighlightingAsync();
             await MonitorChangesAsync(scratch.FullName);
             await InspectionAcceptance.RunAsync(scratch.FullName, args.Contains("--public-github"));

@@ -29,15 +29,7 @@ public sealed partial class GitRepository
         DateOnly Shift(DateOnly date, int count) => period == ActivityPeriod.Week ? date.AddDays(7 * count) : date.AddMonths(count);
         var first = Shift(endBucket, -11);
         var counts = Enumerable.Range(0, 12).Select(_ => new Dictionary<ActivityAuthor, int>()).ToArray();
-        // A broad UTC envelope avoids ambiguous/skipped local midnights. The local calendar date below
-        // is authoritative. --since-as-filter also visits ancestors with non-monotonic commit times.
-        static long MidnightEpoch(DateOnly date) => new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).ToUnixTimeSeconds();
-        var args = new List<string> { "log", "-z", "--format=%ct%x00%aN%x00%aE",
-            $"--since-as-filter=@{MidnightEpoch(first.AddDays(-2))}", $"--until=@{MidnightEpoch(today.AddDays(2))}" };
-        if (revision is null) args.AddRange(["--exclude=refs/stash", "--all"]);
-        else args.Add(RefArgument(revision));
-        args.Add("--");
-        var fields = Fields(await ReadAsync(args, cancellationToken).ConfigureAwait(false));
+        var fields = await ActivityFieldsAsync("%ct%x00%aN%x00%aE", first, today, revision, cancellationToken).ConfigureAwait(false);
         for (var i = 0; i < fields.Length; i += 3)
         {
             var instant = DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[i], CultureInfo.InvariantCulture));
@@ -51,5 +43,33 @@ public sealed partial class GitRepository
         var authors = counts.SelectMany(b => b.Keys).Distinct().OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(a => a.Email, StringComparer.OrdinalIgnoreCase).ToArray();
         return new(buckets, authors);
+    }
+
+    internal async Task<List<ActivityCommit>> ActivityCommitsAsync(DateOnly start, DateOnly end, TimeZoneInfo zone, CancellationToken token)
+    {
+        var fields = await ActivityFieldsAsync("%ct%x00%H%x00%aN%x00%s", start, end, null, token).ConfigureAwait(false);
+        var results = new List<ActivityCommit>();
+        for (int i = 0; i < fields.Length; i += 4)
+        {
+            token.ThrowIfCancellationRequested();
+            var timestamp = DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[i], CultureInfo.InvariantCulture));
+            var local = TimeZoneInfo.ConvertTime(timestamp, zone);
+            var day = DateOnly.FromDateTime(local.DateTime);
+            if (day >= start && day <= end)
+                results.Add(new(Root, fields[i + 1], fields[i + 2], fields[i + 3], local));
+        }
+        return results;
+    }
+
+    private async Task<string[]> ActivityFieldsAsync(string format, DateOnly start, DateOnly end, string? revision, CancellationToken token)
+    {
+        // Use a wide UTC envelope. Only the caller's local calendar dates determine inclusion.
+        static long Epoch(DateOnly d) => new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).ToUnixTimeSeconds();
+        var args = new List<string> { "log", "-z", "--format=" + format,
+            $"--since-as-filter=@{Epoch(start) - 172800}", $"--until=@{Epoch(end) + 172800}" };
+        if (revision == null) args.AddRange(["--exclude=refs/stash", "--all"]);
+        else args.Add(RefArgument(revision));
+        args.Add("--");
+        return Fields(await ReadAsync(args, token).ConfigureAwait(false));
     }
 }

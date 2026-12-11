@@ -72,10 +72,24 @@ internal static class ReleaseAcceptance
         Console.WriteLine("PASS prerelease selection, 403/429 Atom fallback, setup assets, SHA256 digest and manifest, rejection and cleanup of damaged downloads");
     }
 
-    private sealed class GitHubReply(HttpStatusCode status, string body, Uri? redirect = null) : HttpMessageHandler
+    private sealed class GitHubReply(HttpStatusCode status, string body, Uri? redirect = null, bool manifest = true, bool corrupt = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            const string stableName = "FluentGit-2.0.0-win-x64-setup.exe";
+            const string setup = "https://github.com/doublemarkpro/FluentGit/releases/download/v2.0.0/" + stableName;
+            string url = request.RequestUri!.AbsoluteUri;
+            if (url.StartsWith(setup[..^3], StringComparison.Ordinal))
+            {
+                if (url == setup)
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(corrupt ? new byte[AssetFeed.Payload.Length] : AssetFeed.Payload) });
+                if (url == setup + ".sha256" && manifest)
+                {
+                    string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(AssetFeed.Payload));
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{hash}  {stableName}\n") });
+                }
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
             if (request.Method == HttpMethod.Head && request.RequestUri?.AbsoluteUri == "https://github.com/doublemarkpro/FluentGit/releases/latest")
                 return Task.FromResult(new HttpResponseMessage(redirect == null ? HttpStatusCode.Forbidden : HttpStatusCode.OK)
                     { RequestMessage = new HttpRequestMessage(HttpMethod.Head, redirect) });
@@ -110,8 +124,28 @@ internal static class ReleaseAcceptance
         using var invalid = new HttpClient(new GitHubReply(HttpStatusCode.OK, """{"tag_name":"nightly"}"""));
         try { await PublishedRelease.LatestAsync(invalid, "1.0.0"); throw new Exception("Invalid tag accepted."); }
         catch (InvalidDataException) { }
-        using var fallback = new HttpClient(new GitHubReply(HttpStatusCode.TooManyRequests, "", new Uri("https://github.com/doublemarkpro/FluentGit/releases/tag/v2.0.0")));
-        if ((await PublishedRelease.LatestAsync(fallback, "1.1.1"))?.IsNewer != true) throw new Exception("Public release fallback failed.");
+        var redirect = new Uri("https://github.com/doublemarkpro/FluentGit/releases/tag/v2.0.0");
+        foreach (var status in new[] { HttpStatusCode.Forbidden, HttpStatusCode.TooManyRequests })
+        {
+            using var missing = new HttpClient(new GitHubReply(status, "", redirect, manifest: false));
+            if (await PublishedRelease.LatestAsync(missing, "1.1.1") is not { IsNewer: true, CanDownload: false })
+                throw new Exception("Missing stable checksum was accepted");
+            foreach (bool corrupt in new[] { false, true })
+            {
+                using var fallback = new HttpClient(new GitHubReply(status, "", redirect, corrupt: corrupt));
+                var stable = await PublishedRelease.LatestAsync(fallback, "1.1.1");
+                if (stable is not { Tag: "v2.0.0", CanDownload: true, IsNewer: true }) throw new Exception("No stable download after rate limiting");
+                var temp = Directory.CreateTempSubdirectory("fluentgit-stable-test-");
+                try
+                {
+                    var file = await stable.DownloadAsync(fallback, temp.FullName, null, default);
+                    if (corrupt || !File.ReadAllBytes(file).SequenceEqual(AssetFeed.Payload)) throw new Exception("Incorrect stable payload");
+                }
+                catch (InvalidDataException) when (corrupt) { }
+                finally { temp.Delete(true); }
+            }
+        }
+        Console.WriteLine("PASS stable channel 403/429 fallback, verified installer and missing/damaged asset handling");
         using var limited = new HttpClient(new GitHubReply(HttpStatusCode.Forbidden, "{}"));
         try { await PublishedRelease.LatestAsync(limited, "1.0.0"); throw new Exception("HTTP error ignored."); }
         catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Forbidden) { }

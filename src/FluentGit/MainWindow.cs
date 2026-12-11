@@ -22,6 +22,7 @@ internal sealed partial class MainWindow : Window
     private readonly Grid workspaceHost = new(), zoomHost = new();
     private readonly Grid pages = new();
     private FrameworkElement? homePage;
+    private DevelopmentActivityPage? activityPage;
     private readonly MenuBar menuBar = new();
     internal ClientSettings Settings { get; } = ClientSettings.Load();
     private readonly Stack<string> closedTabs = new();
@@ -130,7 +131,7 @@ internal sealed partial class MainWindow : Window
             if (current != null && busyCount == 0 && frame.XamlRoot != null && !DialogIsOpen())
                 await current.RefreshIfChangedAsync();
         };
-        Closed += (_, _) => { systemColors.ColorValuesChanged -= SystemColorsChanged; progressDelay.Stop(); foreach (var s in sessions) s.StopMonitoring(); };
+        Closed += (_, _) => { activityPage?.Deactivate(); systemColors.ColorValuesChanged -= SystemColorsChanged; progressDelay.Stop(); foreach (var s in sessions) s.StopMonitoring(); };
     }
 
     private void SetKeys()
@@ -162,6 +163,7 @@ internal sealed partial class MainWindow : Window
 
     private void ShowHome()
     {
+        activityPage?.Deactivate();
         if (current is not null) current.Visibility = Visibility.Collapsed;
         current = null; Title = "FluentGit"; message.IsOpen = false; pathLabel.Text = ""; status.Text = L.Text("就绪");
         if (homePage != null) pages.Children.Remove(homePage);
@@ -196,7 +198,9 @@ internal sealed partial class MainWindow : Window
             tabList.Children.Add(new Border { Child = group, Background = Brush(selected ? Tint : CanvasColor),
                 CornerRadius = new(6), BorderBrush = Brush(selected ? Line : CanvasColor), BorderThickness = new(1) });
         }
-        AddTab(L.Text("仓库中心"), "\uE80F", current is null, ShowHome);
+        bool activitySelected = activityPage?.Visibility == Visibility.Visible;
+        AddTab(L.Text("仓库中心"), "\uE80F", current is null && !activitySelected, ShowHome);
+        AddTab(L.Text("开发活动"), "\uE787", activitySelected, () => _ = ShowDevelopmentActivityAsync());
         foreach (var session in sessions)
             AddTab(TabName(session), "\uE8B7", current == session, () => _ = ActivateAsync(session), session);
         UpdateMenus();
@@ -218,6 +222,7 @@ internal sealed partial class MainWindow : Window
 
     private async Task ActivateAsync(RepositoryPage session)
     {
+        activityPage?.Deactivate();
         if (current == session) { await session.RefreshIfChangedAsync(); return; }
         if (current != null) current.Visibility = Visibility.Collapsed;
         if (homePage != null) homePage.Visibility = Visibility.Collapsed;
@@ -228,6 +233,24 @@ internal sealed partial class MainWindow : Window
         DrawTabs(); await session.RefreshIfChangedAsync();
     }
     internal async Task OpenAsync(string path) => await RunAsync(L.Text("打开仓库"), async () => await OpenRepositoryAsync(await GitRepository.OpenAsync(path)));
+    private Task ShowDevelopmentActivityAsync() => RunAsync(L.Text("开发活动"), async () =>
+    {
+        if (current != null) current.Visibility = Visibility.Collapsed;
+        if (homePage != null) homePage.Visibility = Visibility.Collapsed;
+        current = null;
+        if (activityPage == null) { activityPage = new(this); pages.Children.Add(activityPage); }
+        activityPage.Visibility = Visibility.Visible;
+        Title = L.Text("开发活动") + " · FluentGit";
+        pathLabel.Text = ""; message.IsOpen = false;
+        DrawTabs();
+        await activityPage.ActivateAsync(sessions.Select(s => s.Repository.Root), recent.Paths);
+    });
+    internal Task OpenActivityCommitAsync(ActivityCommit commit) => RunAsync(L.Text("定位提交"), async () =>
+    {
+        await OpenRepositoryAsync(await GitRepository.OpenAsync(commit.Root));
+        if (current is { } session && string.Equals(session.Repository.Root, commit.Root, StringComparison.OrdinalIgnoreCase))
+            await session.ShowCommitAsync(commit.Hash);
+    });
     private async Task OpenRepositoryAsync(GitRepository repository)
     {
         var session = sessions.Find(r => string.Equals(r.Repository.Root, repository.Root, StringComparison.OrdinalIgnoreCase));

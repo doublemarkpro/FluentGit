@@ -84,6 +84,7 @@ internal sealed partial class MainWindow
                         details.Visibility = notes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                         releaseLink.NavigateUri = release.Page; releaseLink.Visibility = Visibility.Visible;
                         dialog.PrimaryButtonText = release.CanDownload ? L.Text("下载安装包") : "";
+                        if (!release.CanDownload) statusText.Text += "\n" + L.Text("未找到可校验的 Windows x64 安装包，请打开发布页查看可用文件。");
                     }
                     else statusText.Text = release == null ? L.Text("此通道暂无可用版本。") : L.Text("已是最新版本。");
                 }
