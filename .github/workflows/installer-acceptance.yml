@@ -65,6 +65,8 @@ jobs:
             Start-ScheduledTask $task
             Start-Sleep 2
             while ((Get-ScheduledTask $task).State -in 'Running','Queued') { Start-Sleep 2 }
+            $taskResult = (Get-ScheduledTaskInfo $task).LastTaskResult
+            "Test process exited with $taskResult"
             Get-Content "$stage\results\$phase.txt" -ErrorAction SilentlyContinue
             if ((Get-ScheduledTaskInfo $task).LastTaskResult -ne 0 -or !(Test-Path "$stage\results\$phase.pass")) {
               Get-ChildItem "$stage\results" -Filter '*.log' | ForEach-Object { $_.Name; Get-Content $_ -Tail 30 }

@@ -2,8 +2,9 @@
 param([ValidateSet('Fresh','Migration')][string] $Phase)
 $ErrorActionPreference = 'Stop'
 $stage = $PSScriptRoot
+Start-Transcript "$stage\results\$Phase.txt" | Out-Null
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\FluentGit acceptance'
-$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'FluentGit.lnk'
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'Create')) 'FluentGit.lnk'
 $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FluentGit_is1'
 $family = 'HKCU:\Software\Microsoft\Installer\UpgradeCodes\307F92EA77FB4D643B05EF420A5A00EC'
 $candidate = "$stage\candidate.exe"
@@ -28,7 +29,7 @@ function RemoveInstalled {
     Check (!(Test-Path $arp) -and !(Test-Path "$folder\FluentGit.exe") -and !(Test-Path $desktop)) 'Registration, binaries and shortcut removed'
 }
 try {
-    Start-Transcript "$stage\results\$Phase.txt" | Out-Null
+
     Check ($env:USERNAME -eq 'FluentGitTest') 'Disposable standard user'
     $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
     if ($Phase -eq 'Fresh') {
