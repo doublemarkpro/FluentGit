@@ -59,7 +59,7 @@ jobs:
               $policy = New-Item -Path HKLM:\Software\Policies\Microsoft\Windows\Installer -Force
               New-ItemProperty -Path $policy.PSPath -Name DisableMSI -Value 2 -PropertyType DWord -Force | Out-Null
             } else {
-              Remove-ItemProperty -LiteralPath $policy.PSPath -Name DisableMSI
+              Set-ItemProperty -LiteralPath $policy.PSPath -Name DisableMSI -Value 0
             }
             $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$stage\InstallerAcceptance.ps1`" -Phase $phase"
             $process = Start-Process "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $arguments -Credential $credential -LoadUserProfile -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru

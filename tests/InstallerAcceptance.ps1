@@ -57,7 +57,12 @@ try {
         $key = 'HKCU:\Software\FluentGit\Installer'
         New-Item $key -Force | Out-Null
         New-ItemProperty $key DesktopShortcut -PropertyType DWord -Value 1 -Force | Out-Null
-        Check ((Run "$stage\legacy.exe" "/S /D=$folder") -eq 0) 'Original 1.4.0 installed at custom path'
+        $legacyExit = Run "$stage\legacy.exe" "/S /D=$folder"
+        if ($legacyExit) {
+            Get-Content "$env:TEMP\FluentGit-1.4.0-setup.log" | Select-String 'error|return value 3|policy|inprogressinstallinfo' | Select-Object -Last 30
+            throw "Original 1.4.0 returned $legacyExit"
+        }
+        Check (Test-Path "$folder\FluentGit.exe") 'Original 1.4.0 installed at custom path'
         Check ((Test-Path $family) -and (Test-Path $desktop)) 'Legacy MSI and desktop shortcut registered'
         $blocked = "$profileData\Blocked destination"
         [void][IO.Directory]::CreateDirectory("$blocked\FluentGit.exe")
