@@ -69,7 +69,7 @@ jobs:
             if ($taskResult -ne 0 -or !(Test-Path "$stage\results\$phase.pass")) {
               Get-ChildItem "$stage\results" -Filter '*.log' | ForEach-Object {
                 $_.Name
-                Select-String -Path $_.FullName -Pattern 'return value 3|error 1[0-9]{3}:|error 2[0-9]{3}:|Property\(S\): INSTALLFOLDER =' -Context 6,2 |
+                Select-String -Path $_.FullName -Pattern 'return value 3|返回值 3|错误 [0-9]{4}|error 1[0-9]{3}:|error 2[0-9]{3}:|Property\(S\): INSTALLFOLDER =' -Context 6,2 |
                   ForEach-Object { $_.Context.PreContext; $_.Line; $_.Context.PostContext }
                 Get-Content $_ -Tail 20
               }

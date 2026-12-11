@@ -222,7 +222,7 @@ end;
 
 procedure DeinitializeSetup();
 var
-  PackagePath, Arguments: String;
+  PackagePath, Arguments, Folder: String;
   Status: Integer;
 begin
   if not LegacyRemoved then Exit;
@@ -233,7 +233,11 @@ begin
     PackagePath := LegacySource;
   Arguments := '/i "' + PackagePath + '" ADDLOCAL=FluentGit';
   if LegacyDesktop then Arguments := Arguments + ',DesktopShortcut';
-  if LegacyDir <> '' then Arguments := Arguments + ' INSTALLFOLDER="' + AddBackslash(LegacyDir) + '."';
+  if LegacyDir <> '' then begin
+    Folder := RemoveBackslashUnlessRoot(LegacyDir);
+    if Copy(Folder, Length(Folder), 1) = '\' then Folder := Folder + '\';
+    Arguments := Arguments + ' INSTALLFOLDER="' + Folder + '"';
+  end;
   Status := RunMsi(Arguments, LegacyLog + '.restore.log');
   if ((Status = 0) or (Status = 3010)) and (PackagePath <> BackupMsi) then DiscardBackup()
   else if (Status <> 0) and (Status <> 3010) then
