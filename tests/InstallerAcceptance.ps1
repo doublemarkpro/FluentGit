@@ -3,9 +3,20 @@ param([ValidateSet('Fresh','Migration')][string] $Phase)
 $ErrorActionPreference = 'Stop'
 $stage = $PSScriptRoot
 Start-Transcript "$stage\results\$Phase.txt" | Out-Null
-$profileData = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
+# CreateProcessWithLogon loads HKCU but can inherit the runner's environment.
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$sid = $identity.User.Value
+$env:USERPROFILE = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+$env:USERNAME = $identity.Name.Split('\')[-1]
+$env:LOCALAPPDATA = "$env:USERPROFILE\AppData\Local"
+$env:APPDATA = "$env:USERPROFILE\AppData\Roaming"
+$env:TEMP = "$env:LOCALAPPDATA\Temp"
+$env:TMP = $env:TEMP
+[void][IO.Directory]::CreateDirectory($env:TEMP)
+$profileData = $env:LOCALAPPDATA
 $folder = Join-Path $profileData 'Programs\FluentGit acceptance'
-$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'Create')) 'FluentGit.lnk'
+$desktopDir = [IO.Directory]::CreateDirectory("$env:USERPROFILE\Desktop")
+$desktop = Join-Path $desktopDir.FullName 'FluentGit.lnk'
 $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FluentGit_is1'
 $family = 'HKCU:\Software\Microsoft\Installer\UpgradeCodes\307F92EA77FB4D643B05EF420A5A00EC'
 $candidate = "$stage\candidate.exe"
