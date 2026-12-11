@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace FluentGit;
 
-internal sealed record ActivityRepository(string Alias, bool Selected, int Color);
+internal sealed record ActivityRepository(string Alias, bool Selected, int Color, string? HighlightColor = null);
 
 internal sealed class ClientSettings
 {

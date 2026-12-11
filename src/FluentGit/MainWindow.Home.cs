@@ -20,34 +20,34 @@ internal sealed partial class MainWindow
         var caption = Label(L.Text("选择一个本地仓库，查看提交与工作区更改。"), 15, "#C3D9CE");
         caption.TextWrapping = TextWrapping.Wrap;
         lead.Children.Add(caption);
-        var open = Button(L.Text("打开本地仓库"), "\uE8E5", async (_, _) => await OpenFolderAsync());
-        open.Margin = new(0, 15, 0, 0); open.Background = Brush("#E4F3D8"); open.BorderThickness = new(0); open.Padding = new(16, 10, 16, 10);
-        lead.Children.Add(open); Place(hero, lead);
+        Place(hero, lead);
         var sketch = BranchSketch(); Place(hero, sketch, column: 1);
         hero.SizeChanged += (_, ev) => { sketch.Visibility = ev.NewSize.Width < 620 ? Visibility.Collapsed : Visibility.Visible;
             hero.ColumnDefinitions[1].Width = ev.NewSize.Width < 620 ? new(0) : new(.92, GridUnitType.Star); };
         body.Children.Add(hero);
 
-        var actions = new Grid { ColumnSpacing = 14 };
+        var actions = new Grid { ColumnSpacing = 14, RowSpacing = 10 };
         actions.ColumnDefinitions.Add(StarCol()); actions.ColumnDefinitions.Add(StarCol());
-        Button ActionCard(string title, string info, string glyph, string iconColor, string tile, Func<Task> action)
+        actions.RowDefinitions.Add(AutoRow()); actions.RowDefinitions.Add(AutoRow());
+        Button ActionCard(string title, string info, string glyph, Func<Task> action)
         {
             var grid = new Grid { ColumnSpacing = 14 };
             grid.ColumnDefinitions.Add(AutoCol()); grid.ColumnDefinitions.Add(StarCol()); grid.ColumnDefinitions.Add(AutoCol());
-            Place(grid, new Border { Width = 42, Height = 42, Background = Brush(tile), CornerRadius = new(11), Child = Icon(glyph, 19, iconColor) });
+            Place(grid, new Border { Width = 42, Height = 42, Background = Brush(Tint), CornerRadius = new(11), Child = Icon(glyph, 19, Green) });
             var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            copy.Children.Add(Label(title, 16, Ink, true)); copy.Children.Add(Label(info, 12, Muted));
+            copy.Children.Add(Label(title, 16, Ink, true));
+            var description = Label(info, 12, Muted);
+            description.TextWrapping = TextWrapping.Wrap; copy.Children.Add(description);
             Place(grid, copy, column: 1); Place(grid, Icon("\uE76C", 12), column: 2);
-            var button = new Button { Content = grid, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            var button = new Button { Content = grid, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
                 Background = Brush(Paper), BorderBrush = Brush(Line), BorderThickness = new(1), CornerRadius = new(10), Padding = new(18, 17, 18, 17) };
             button.Click += async (_, _) => await action(); Chrome.Name(button, title);
             return button;
         }
-        Place(actions, ActionCard(L.Text("克隆仓库"), L.Text("从远程地址下载到本机"), "\uE896", "#196B5B", "#DFF0E8", () => CreateAsync(true)));
-        Place(actions, ActionCard(L.Text("新建仓库"), L.Text("在本地目录初始化 Git"), "\uE8F4", "#876126", "#F6ECD5", () => CreateAsync(false)), column: 1);
-        actions.RowDefinitions.Add(AutoRow()); actions.RowDefinitions.Add(AutoRow()); actions.RowSpacing = 10;
-        var development = ActionCard(L.Text("开发活动"), L.Text("按时间线和日历查看多个仓库的提交"), "\uE787", "#355E86", "#E9F0F6", ShowDevelopmentActivityAsync);
-        Grid.SetColumnSpan(development, 2); Place(actions, development, row: 1);
+        Place(actions, ActionCard(L.Text("打开本地仓库"), L.Text("选择已有的 Git 仓库目录"), "\uE8E5", OpenFolderAsync));
+        Place(actions, ActionCard(L.Text("克隆仓库"), L.Text("从远程地址下载到本机"), "\uE896", () => CreateAsync(true)), column: 1);
+        Place(actions, ActionCard(L.Text("新建仓库"), L.Text("在本地目录初始化 Git"), "\uE8F4", () => CreateAsync(false)), row: 1);
+        Place(actions, ActionCard(L.Text("开发活动"), L.Text("按时间线和日历查看多个仓库的提交"), "\uE787", ShowDevelopmentActivityAsync), row: 1, column: 1);
         body.Children.Add(actions);
 
         var recentPanel = new StackPanel { Spacing = 12 };

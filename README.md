@@ -4,7 +4,7 @@
 
 FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点选提交图中的节点就能看到那次提交改了哪些文件，也可以切到工作区，只暂存准备提交的几行。FluentGit 调用本机 Git，和终端、编辑器共用同一份工作树与暂存区。
 
-[下载 1.2.0 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.2.0/FluentGit-1.2.0-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v1.2.0/FluentGit-1.2.0-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[下载 1.2.1 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.2.1/FluentGit-1.2.1-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v1.2.1/FluentGit-1.2.1-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit 中文浅色界面：TrailNotes 的提交图、合并记录，以及所选提交的 Python 代码差异](docs/screenshots/history-zh.png)
 
@@ -20,7 +20,7 @@ FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点�
 
 | 想做什么 | 在 FluentGit 中如何操作 |
 | --- | --- |
-| 按日期回顾多个项目 | 打开「开发活动」，勾选本地仓库并设置起止日期。铅笔按钮可修改显示名称。时间线按本机日期合并各仓库的提交，日历用不同底色标出当天有提交的项目。点日期查看明细，再点提交查看文件与差异。 |
+| 按日期回顾多个项目 | 打开「开发活动」，在左侧勾选仓库，在右侧选择起止日期。用仓库旁的铅笔修改显示名称和高亮颜色。时间线按本机日期合并各仓库的提交，日历用相同的仓库颜色标出每天有提交的项目。点日期查看明细，再点提交查看文件与差异。 |
 | 找出一行代码的来历 | 在提交历史中按说明、作者、路径或哈希搜索。选中提交查看改动，也可以打开指定版本的文件树、阅读语法高亮的源码，并逐行追溯提交。 |
 | 把混在一起的改动拆成几次提交 | 在「本地更改」并排查看未暂存与已暂存的文件。文本差异支持按文件、区块或所选行暂存和撤回。分别填写提交主题与正文，或修订上一次提交。 |
 | 审阅两个版本 | 先单击基准提交，再按住 Ctrl 单击目标提交。两行会同时高亮，下方列出两个版本之间的文件改动。用统一或并排差异对照文本，查看词级变化、重命名和图片前后版本。拖动分隔线，就能给文件列表或差异留出更多空间。 |
@@ -29,7 +29,7 @@ FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点�
 | 处理托管仓库的请求 | 浏览 GitHub、GitLab、Bitbucket Cloud 和 Azure DevOps 上的拉取或合并请求，打开对应网页，或取到本地分支检查。 |
 | 切换仓库和配置工具 | 用顶部标签或左侧仓库栏切换项目，将常用仓库保存为工作区集合。查看贡献活动与文件大小分布，管理子模块、Git LFS、Git-flow 和仓库自定义操作。 |
 
-![开发活动日历中，同一天用两种底色标出铱星采集仪和 TrailNotes，下面列出各自的实际提交](docs/screenshots/activity-zh.png)
+![开发活动日历在同一天标出铱星采集仪、Cat 1 工作台和 TrailNotes，下方列出三个仓库当天的提交](docs/screenshots/activity-zh.png)
 
 ![FluentGit 中文工作区：左侧有未暂存和已暂存的文件与提交编辑框，右侧显示当前文件的统一差异](docs/screenshots/changes-zh.png)
 

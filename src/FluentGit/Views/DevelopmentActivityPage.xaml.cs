@@ -2,7 +2,9 @@ using System.Globalization;
 using FluentGit.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+using Color = Windows.UI.Color;
 using static FluentGit.Chrome;
 
 namespace FluentGit;
@@ -12,6 +14,7 @@ public sealed class ActivityListRow
     internal ActivityCommit Commit { get; }
     public string Project { get; }
     public SolidColorBrush Badge { get; }
+    public SolidColorBrush Marker { get; }
     public string Heading { get; }
     public Visibility HeadingVisibility => Heading.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     public string Clock => Commit.Time.ToString("HH:mm");
@@ -19,15 +22,17 @@ public sealed class ActivityListRow
     public string Author => Commit.Author;
     public string ShortHash => Commit.Hash[..8];
 
-    internal ActivityListRow(ActivityCommit commit, string project, SolidColorBrush badge, string heading)
-        => (Commit, Project, Badge, Heading) = (commit, project, badge, heading);
+    internal ActivityListRow(ActivityCommit commit, string project, ProjectColors colors, string heading)
+        => (Commit, Project, Badge, Marker, Heading) = (commit, project, colors.Fill, colors.Marker, heading);
 }
+
+internal sealed record ProjectColors(SolidColorBrush Fill, SolidColorBrush Marker);
 
 internal sealed partial class DevelopmentActivityPage : UserControl
 {
     private readonly MainWindow window;
     private Dictionary<string, ActivityRepository> Projects => window.Settings.ActivityRepositories;
-    private readonly Dictionary<int, SolidColorBrush> badges = [];
+    private readonly Dictionary<string, ProjectColors> badges = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, TextBlock> counts = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<ActivityCommit> commits = [];
     private Dictionary<string, int> totals = new(StringComparer.OrdinalIgnoreCase);
@@ -40,15 +45,19 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     private DateOnly? End => EndPicker.Date is { } d ? DateOnly.FromDateTime(d.DateTime) : null;
     private static CultureInfo Culture => CultureInfo.CurrentUICulture;
     private static DateOnly FirstOfMonth(DateOnly date) => new(date.Year, date.Month, 1);
+    private static string CommitCount(int count) => count == 1 ? L.Text("1 条提交") : L.Format($"{count} 条提交");
 
     internal DevelopmentActivityPage(MainWindow window)
     {
         this.window = window;
         InitializeComponent();
+        MonthHost.Child = monthGrid;
         TitleText.Text = L.Text("开发活动");
         RepositoriesText.Text = L.Text("统计仓库");
-        TimelineButton.Content = L.Text("时间线"); CalendarButton.Content = L.Text("日历");
-        StartPicker.Header = L.Text("开始日期"); EndPicker.Header = L.Text("结束日期");
+        ConfigureViewButton(TimelineButton, "时间线", Symbol.List);
+        ConfigureViewButton(CalendarButton, "日历", Symbol.Calendar);
+        StartLabel.Text = L.Text("开始日期"); EndLabel.Text = L.Text("结束日期");
+        Chrome.Name(StartPicker, StartLabel.Text); Chrome.Name(EndPicker, EndLabel.Text);
         StartPicker.Language = EndPicker.Language = Culture.Name;
         ConfigureButton(AddButton, "添加仓库"); ConfigureButton(RefreshButton, "刷新");
         ConfigureButton(Previous, "上个月"); ConfigureButton(Next, "下个月");
@@ -56,7 +65,11 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         month = FirstOfMonth(selectedDay);
         StartPicker.DateChanged += async (_, _) => await ReloadAsync();
         EndPicker.DateChanged += async (_, _) => await ReloadAsync();
-        Results.SizeChanged += (_, e) => CalendarScroll.MaxHeight = Math.Max(0, e.NewSize.Height * .66);
+        Results.SizeChanged += (_, e) =>
+        {
+            double height = e.NewSize.Height;
+            CalendarScroll.MaxHeight = height - Math.Min(144, height * .32);
+        };
         Body.SizeChanged += (_, e) =>
         {
             bool narrow = e.NewSize.Width < 650;
@@ -64,9 +77,39 @@ internal sealed partial class DevelopmentActivityPage : UserControl
             AsideHeight.Height = narrow ? new(116) : new(1, GridUnitType.Star);
             NarrowContent.Height = narrow ? new(1, GridUnitType.Star) : new(0);
             Grid.SetColumnSpan(Aside, narrow ? 2 : 1);
-            Grid.SetRow(Results, narrow ? 1 : 0); Grid.SetColumn(Results, narrow ? 0 : 1);
-            Grid.SetColumnSpan(Results, narrow ? 2 : 1);
+            Grid.SetRow(MainPane, narrow ? 1 : 0); Grid.SetColumn(MainPane, narrow ? 0 : 1);
+            Grid.SetColumnSpan(MainPane, narrow ? 2 : 1);
+            Body.RowSpacing = narrow ? 8 : 0;
         };
+        MainPane.SizeChanged += (_, _) => FitHeader();
+        StartLabel.RegisterPropertyChangedCallback(TextBlock.FontSizeProperty, (_, _) => FitHeader());
+    }
+
+    private void FitHeader()
+    {
+        double width = MainPane.ActualWidth;
+        if (width <= 0) return;
+        double scale = Math.Max(1, StartLabel.FontSize / 13);
+        bool stack = width < 395 * scale;
+        Grid.SetRow(ViewModes, stack ? 1 : 0); Grid.SetColumn(ViewModes, stack ? 0 : 1);
+        Grid.SetColumnSpan(ViewModes, stack ? 2 : 1);
+        StartGroup.Orientation = EndGroup.Orientation = width < 510 * scale ? Orientation.Vertical : Orientation.Horizontal;
+        StartPicker.Width = EndPicker.Width = Math.Clamp((width - 84) / 2, 60, 138 * scale);
+    }
+
+    private static void ConfigureViewButton(ToggleButton button, string title, Symbol icon)
+    {
+        string name = L.Text(title);
+        var content = Row(6);
+        content.Children.Add(new FontIcon { Glyph = ((char)icon).ToString(), FontSize = 15 });
+        content.Children.Add(UiText.AtSize(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center }, 13));
+        button.Content = content; Chrome.Name(button, name);
+        foreach (string state in new[] { "Checked", "CheckedPointerOver", "CheckedPressed" })
+        {
+            button.Resources["ToggleButtonBackground" + state] = Brush(Tint);
+            button.Resources["ToggleButtonForeground" + state] = Brush(Green);
+            button.Resources["ToggleButtonBorderBrush" + state] = Brush(Green);
+        }
     }
 
     private static void ConfigureButton(Button button, string text)
@@ -100,14 +143,28 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     private string ProjectName(string path) => Projects.TryGetValue(path, out var item) && item.Alias.Length > 0
         ? item.Alias : Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } name ? name : path;
 
-    private SolidColorBrush ProjectBrush(string path)
+    private static Color AutomaticColor(int index)
     {
-        int index = Projects.TryGetValue(path, out var item) ? item.Color : 0;
-        if (badges.TryGetValue(index, out var brush)) return brush;
         // Golden-angle spacing keeps newly added projects visually distinct.
         double angle = (index * 137.508 + 200) * Math.PI / 180;
         byte Channel(double offset) => (byte)(133 + 109 * Math.Cos(angle + offset));
-        return badges[index] = new(Windows.UI.Color.FromArgb(86, Channel(0), Channel(2 * Math.PI / 3), Channel(4 * Math.PI / 3)));
+        return Windows.UI.Color.FromArgb(255, Channel(0), Channel(2 * Math.PI / 3), Channel(4 * Math.PI / 3));
+    }
+
+    private ProjectColors ColorsFor(string path)
+    {
+        if (badges.TryGetValue(path, out var colors)) return colors;
+        Projects.TryGetValue(path, out var item);
+        var rgb = TryAccent(item?.HighlightColor, out var custom) ? custom : AutomaticColor(item?.Color ?? 0);
+        return badges[path] = new(new(Windows.UI.Color.FromArgb(56, rgb.R, rgb.G, rgb.B)), new(rgb));
+    }
+
+    private Border ProjectBadge(string path, double fontSize)
+    {
+        var colors = ColorsFor(path);
+        return new() { Background = colors.Fill, BorderBrush = colors.Marker, BorderThickness = new(3,0,0,0),
+            CornerRadius = new(3), Padding = new(5,1,5,1), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = Label(ProjectName(path), fontSize, Ink, true) };
     }
 
     private void DrawChoices()
@@ -117,11 +174,10 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         {
             var row = new Grid { ColumnSpacing = 3 };
             row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol()); row.ColumnDefinitions.Add(AutoCol());
-            var name = Label(ProjectName(path), 13, Ink, true);
-            var label = new Border { Background = ProjectBrush(path), CornerRadius = new(4), Padding = new(6,2,6,2), Child = name };
             var names = new StackPanel { Spacing = 2 };
-            names.Children.Add(label);
-            if (item.Alias.Length != 0) names.Children.Add(Label(Path.GetFileName(path), 11, Muted));
+            names.Children.Add(ProjectBadge(path, 13));
+            string folder = Path.GetFileName(path);
+            if (item.Alias.Length != 0 && item.Alias != folder) names.Children.Add(Label(folder, 11, Muted));
             var check = new CheckBox { IsChecked = item.Selected, Content = names, MinWidth = 0,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             Chrome.Name(check, ProjectName(path)); ToolTipService.SetToolTip(check, path);
@@ -131,23 +187,50 @@ internal sealed partial class DevelopmentActivityPage : UserControl
                 window.Settings.Save(); await ReloadAsync();
             });
             Place(row, check);
-            var edit = IconButton(L.Text("编辑仓库备注") + " · " + ProjectName(path), "\uE70F",
-                async (_, _) => await window.RunAsync(L.Text("编辑仓库备注"), () => RenameAsync(path)));
+            var edit = IconButton(L.Text("编辑名称和颜色") + " · " + ProjectName(path), "\uE70F",
+                async (_, _) => await window.RunAsync(L.Text("编辑名称和颜色"), () => EditProjectAsync(path)));
             counts[path] = Label("", 12, Muted); Place(row, counts[path], column: 1);
             Place(row, edit, column: 2);
             Choices.Children.Add(row);
         }
     }
 
-    private async Task RenameAsync(string path)
+    private async Task EditProjectAsync(string path)
     {
         var box = new TextBox { Header = L.Text("显示名称"), Text = Projects[path].Alias,
             PlaceholderText = Path.GetFileName(path), MaxLength = 100 };
         var body = new StackPanel { Spacing = 8, MinWidth = 250 };
         var location = Label(path, 12, Muted); location.TextWrapping = TextWrapping.Wrap;
         body.Children.Add(location); body.Children.Add(box);
-        if (!await window.DialogAsync(L.Text("编辑仓库备注"), body, L.Text("保存"))) return;
-        Projects[path] = Projects[path] with { Alias = box.Text.Trim() };
+        var original = Projects[path];
+        var automatic = AutomaticColor(original.Color);
+        var color = TryAccent(original.HighlightColor, out var custom) ? custom : automatic;
+        var picker = new ColorPicker { Color = color, IsAlphaEnabled = false, IsMoreButtonVisible = false,
+            IsColorChannelTextInputVisible = true, IsHexInputVisible = true };
+        var swatch = new SolidColorBrush(color);
+        var hex = Label("", 13);
+        var preview = Row();
+        preview.Children.Add(new Border { Width = 22, Height = 16, CornerRadius = new(3), Background = swatch,
+            BorderBrush = Brush(Line), BorderThickness = new(1) });
+        preview.Children.Add(hex);
+        var pick = new Button { Content = preview, Flyout = new Flyout { Content = picker } };
+        ConfigureButton(pick, "仓库高亮颜色");
+        string? chosen = original.HighlightColor;
+        var reset = new Button { Content = L.Text("自动配色") };
+        void Preview()
+        {
+            var value = picker.Color;
+            swatch.Color = value; hex.Text = $"#{value.R:X2}{value.G:X2}{value.B:X2}";
+            reset.IsEnabled = chosen != null;
+        }
+        picker.ColorChanged += (_, e) => { chosen = $"#{e.NewColor.R:X2}{e.NewColor.G:X2}{e.NewColor.B:X2}"; Preview(); };
+        reset.Click += (_, _) => { picker.Color = automatic; chosen = null; Preview(); };
+        Preview();
+        var controls = Row(); controls.Children.Add(pick); controls.Children.Add(reset);
+        body.Children.Add(Label(L.Text("仓库高亮颜色"), 14)); body.Children.Add(controls);
+        if (!await window.DialogAsync(L.Text("编辑名称和颜色"), body, L.Text("保存"))) return;
+        Projects[path] = Projects[path] with { Alias = box.Text.Trim(), HighlightColor = chosen };
+        badges.Remove(path);
         window.Settings.Save(); DrawChoices(); Render();
     }
 
@@ -213,6 +296,7 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     private void Render()
     {
         CalendarButton.IsChecked = calendar; TimelineButton.IsChecked = !calendar;
+        Busy.Visibility = Busy.IsActive ? Visibility.Visible : Visibility.Collapsed;
         int selected = Projects.Values.Count(p => p.Selected);
         SummaryText.Text = L.Format($"{selected} 个仓库 · {commits.Count} 条提交");
         foreach (var (path, count) in counts)
@@ -225,11 +309,13 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         DateOnly? previous = null;
         foreach (var commit in list)
         {
-            string heading = !calendar && commit.Day != previous ? commit.Day.ToString("D", Culture) : "";
-            rows.Add(new(commit, ProjectName(commit.Root), ProjectBrush(commit.Root), heading));
+            string heading = !calendar && commit.Day != previous
+                ? commit.Day.ToString("D", Culture) + "  ·  " + CommitCount(days[commit.Day].Count()) : "";
+            rows.Add(new(commit, ProjectName(commit.Root), ColorsFor(commit.Root), heading));
             previous = commit.Day;
         }
-        ListTitle.Text = (calendar ? selectedDay.ToString("D", Culture) : L.Text("时间线")) + "  ·  " + L.Format($"{rows.Count} 条提交");
+        ListTitle.Visibility = calendar ? Visibility.Visible : Visibility.Collapsed;
+        if (calendar) ListTitle.Text = selectedDay.ToString("D", Culture) + "  ·  " + CommitCount(rows.Count);
         CommitList.ItemsSource = rows;
         EmptyText.Text = rows.Count == 0 && !Busy.IsActive && Notice.Visibility != Visibility.Visible
             ? calendar ? L.Text("这一天没有提交。") : L.Text("所选日期内没有提交。") : "";
