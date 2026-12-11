@@ -55,10 +55,10 @@ jobs:
           $task = 'FluentGit installer test'
           foreach ($phase in 'Fresh','Migration') {
             if ($phase -eq 'Fresh') {
-              Stop-Service msiserver -Force -ErrorAction SilentlyContinue
-              Set-Service msiserver -StartupType Disabled
+              $policy = New-Item -Path HKLM:\Software\Policies\Microsoft\Windows\Installer -Force
+              New-ItemProperty -Path $policy.PSPath -Name DisableMSI -Value 2 -PropertyType DWord -Force | Out-Null
             } else {
-              Set-Service msiserver -StartupType Manual
+              Remove-ItemProperty -LiteralPath $policy.PSPath -Name DisableMSI
             }
             $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$stage\InstallerAcceptance.ps1`" -Phase $phase"
             Register-ScheduledTask -TaskName $task -Action $action -User "$env:COMPUTERNAME\$user" -Password $password -RunLevel Limited -Force | Out-Null

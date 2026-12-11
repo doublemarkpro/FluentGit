@@ -32,7 +32,8 @@ try {
     Check ($env:USERNAME -eq 'FluentGitTest') 'Disposable standard user'
     $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
     if ($Phase -eq 'Fresh') {
-        Check ((Get-CimInstance Win32_Service -Filter "Name='msiserver'").StartMode -eq 'Disabled') 'Windows Installer service disabled'
+        Check ((Run "$stage\legacy.exe" "/S /D=$folder") -eq 1625) 'System policy blocked the actual MSI installer'
+        Check (!(Test-Path $family)) 'No legacy products registered'
         Check ((Run $candidate "$silent /DIR=`"$folder`" /TASKS=desktopicon /LOG=`"$stage\results\fresh.log`"") -eq 0) 'Direct per-user installation succeeded'
         CheckInstalled
         RemoveInstalled
