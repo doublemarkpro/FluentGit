@@ -69,6 +69,7 @@ try {
         [void][IO.Directory]::CreateDirectory("$blocked\FluentGit.exe")
         Check ((Run $candidate "$silent /DIR=`"$blocked`" /LOG=`"$stage\results\rollback.log`"") -ne 0) 'Conflicting destination rejected'
         Check ((Test-Path $family) -and (Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion -like '1.4.0+*') 'Failed upgrade preserved old registration and executable'
+        Check (Test-Path $desktop) 'Failed upgrade restored the desktop shortcut'
         Check ((Run $candidate "$silent /LOG=`"$stage\results\upgrade.log`"") -eq 0) 'Major upgrade succeeded'
         CheckInstalled
         Check (!(Test-Path $family)) 'Legacy MSI registration retired'

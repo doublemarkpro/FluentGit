@@ -70,12 +70,15 @@ var
   LegacyProduct, LegacyDir, LegacyLog: String;
   LegacySource, BackupDir, BackupMsi: String;
   LegacyDesktop, LegacyRemoved: Boolean;
-  ExistingInstall: Boolean;
+  ExistingInstall, DesktopChoiceInitialized: Boolean;
 
 function MsiEnumRelatedProducts(Family: String; Reserved, Index: Cardinal; Product: String): Cardinal;
   external 'MsiEnumRelatedProductsW@msi.dll stdcall delayload';
 function MsiGetProductInfo(Product, Prop, Value: String; var Length: Cardinal): Cardinal;
   external 'MsiGetProductInfoW@msi.dll stdcall delayload';
+function MsiQueryFeatureState(Product, Feature: String): Integer;
+  external 'MsiQueryFeatureStateW@msi.dll stdcall delayload';
+
 function ProductInfo(Prop: String): String;
 var
   Count: Cardinal;
@@ -115,7 +118,8 @@ begin
       LegacyProduct := Copy(Product, 1, 38);
       RegQueryStringValue(HKCU, InstallerKey, 'InstallFolder', LegacyDir);
       Installed := ProductInfo('VersionString');
-      LegacyDesktop := RegQueryDWordValue(HKCU, InstallerKey, 'DesktopShortcut', Desktop) and (Desktop = 1);
+      LegacyDesktop := (MsiQueryFeatureState(LegacyProduct, 'DesktopShortcut') = 3) or
+        (RegQueryDWordValue(HKCU, InstallerKey, 'DesktopShortcut', Desktop) and (Desktop = 1));
       LegacySource := AddBackslash(ProductInfo('InstallSource')) + ExtractFileName(ProductInfo('PackageName'));
       if not FileExists(LegacySource) then
         LegacySource := ExpandConstant('{localappdata}\FluentGit\InstallerCache\FluentGit-') + Installed + '-x64.msi';
@@ -143,12 +147,12 @@ begin
   if Result = '' then Result := ExpandConstant('{localappdata}\Programs\FluentGit');
 end;
 
-procedure InitializeWizard();
+procedure CurPageChanged(PageID: Integer);
 var
-
   I: Integer;
 begin
-  if (LegacyProduct = '') or ExistingInstall then Exit;
+  if (PageID <> wpSelectTasks) or DesktopChoiceInitialized or (LegacyProduct = '') or ExistingInstall then Exit;
+  DesktopChoiceInitialized := True;
   for I := 1 to ParamCount do
     if (Pos('/TASKS=', Uppercase(ParamStr(I))) = 1) or
        (Pos('/MERGETASKS=', Uppercase(ParamStr(I))) = 1) then Exit;
@@ -179,6 +183,7 @@ var
   OldExe: String;
 begin
   if (LegacyProduct = '') or LegacyRemoved then Exit;
+  Log('Migrating ' + LegacyProduct + ' from ' + LegacyDir + ' with tasks: ' + WizardSelectedTasks(False));
   OldExe := AddBackslash(LegacyDir) + 'FluentGit.exe';
   if (LegacyDir <> '') and FileExists(OldExe) then begin
     try
