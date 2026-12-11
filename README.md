@@ -4,7 +4,7 @@
 
 FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点选提交图中的节点就能看到那次提交改了哪些文件，也可以切到工作区，只暂存准备提交的几行。FluentGit 调用本机 Git，和终端、编辑器共用同一份工作树与暂存区。
 
-[下载 1.4.0 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.0/FluentGit-1.4.0-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.0/FluentGit-1.4.0-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[下载 1.4.1 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.1/FluentGit-1.4.1-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.1/FluentGit-1.4.1-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit 中文浅色界面：TrailNotes 的提交图、合并记录，以及所选提交的 Python 代码差异](docs/screenshots/history-zh.png)
 
@@ -66,7 +66,7 @@ dotnet build FluentGit.slnx -c Release
 dotnet run --project tests/FluentGit.Smoke/FluentGit.Smoke.csproj -c Release
 ```
 
-安装 NSIS 3 后，在 PowerShell 7.3 或更高版本运行以下脚本，即可在 `artifacts/` 生成 Windows x64 安装包和 SHA256 文件。可用 `-MakeNsis` 指定便携版 `makensis.exe` 的路径。
+安装 Inno Setup 6.7 后，在 PowerShell 7.3 或更高版本运行以下脚本，即可在 `artifacts/` 生成 Windows x64 安装包和 SHA256 文件。可用 `-Iscc` 指定 `ISCC.exe` 的路径。
 
 ```powershell
 ./packaging/Build-Installer.ps1

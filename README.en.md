@@ -4,7 +4,7 @@
 
 FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the graph to see exactly what changed, or switch to the working tree to stage just the lines you want in your next commit. FluentGit uses your local Git installation and shares the working tree and index with your terminal and editor.
 
-[Download 1.4.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.0/FluentGit-1.4.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.0/FluentGit-1.4.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[Download 1.4.1 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.1/FluentGit-1.4.1-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.1/FluentGit-1.4.1-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit in English and dark mode, showing the TrailNotes commit graph, a merged branch and the Python diff for the selected commit](docs/screenshots/history-en.png)
 
@@ -66,7 +66,7 @@ dotnet build FluentGit.slnx -c Release
 dotnet run --project tests/FluentGit.Smoke/FluentGit.Smoke.csproj -c Release
 ```
 
-With NSIS 3 installed, run the following script in PowerShell 7.3 or later to generate the Windows x64 installer and its SHA256 file in `artifacts/`. Pass `-MakeNsis` to point to a portable copy of `makensis.exe`.
+With Inno Setup 6.7 installed, run the following script in PowerShell 7.3 or later to generate the Windows x64 installer and its SHA256 file in `artifacts/`. Pass `-Iscc` to specify the path to `ISCC.exe`.
 
 ```powershell
 ./packaging/Build-Installer.ps1

@@ -1,0 +1,73 @@
+name: Windows installer acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release or draft tag to test
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      # GitHub requires push access to download an unpublished release.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify both installers
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+(-preview\.\d+)?$') { throw 'Invalid tag' }
+          $stage = "$env:PUBLIC\FluentGitInstallerTest"
+          New-Item -Type Directory $stage | Out-Null
+          $name = "FluentGit-$($env:TAG.Substring(1))-win-x64-setup.exe"
+          gh release download $env:TAG --dir $stage --pattern $name --pattern "$name.sha256"
+          if ($LASTEXITCODE) { throw 'Candidate download failed' }
+          $sha = (Get-FileHash "$stage\$name").Hash.ToLowerInvariant()
+          if ((Get-Content "$stage\$name.sha256" -Raw).Trim() -cne "$sha  $name") { throw 'Candidate hash mismatch' }
+          Rename-Item "$stage\$name" candidate.exe
+          $old = 'FluentGit-1.4.0-win-x64-setup.exe'
+          gh release download v1.4.0 --dir $stage --pattern $old
+          if ($LASTEXITCODE -or (Get-FileHash "$stage\$old").Hash -ne 'edbc5ac81d25e3540546a350dc959132ecbf8fbb777653a1cc91b167fa71024e') { throw 'Incorrect legacy package' }
+          Rename-Item "$stage\$old" legacy.exe
+          Copy-Item tests/InstallerAcceptance.ps1 $stage
+          "Testing SHA256 $sha"
+      - name: Fresh install without Windows Installer, then migrate the old release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = "$env:PUBLIC\FluentGitInstallerTest"
+          $user = 'FluentGitTest'
+          $password = [guid]::NewGuid().ToString() + 'Qa!'
+          New-LocalUser $user -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member $user -ErrorAction SilentlyContinue
+          $results = New-Item -ItemType Directory "$stage\results"
+          $sid = (Get-LocalUser $user).SID.Value
+          icacls $results.FullName /grant "*${sid}:(OI)(CI)M"
+          if ($LASTEXITCODE) { throw 'Could not grant access to test results' }
+          $task = 'FluentGit installer test'
+          foreach ($phase in 'Fresh','Migration') {
+            if ($phase -eq 'Fresh') {
+              Stop-Service msiserver -Force -ErrorAction SilentlyContinue
+              Set-Service msiserver -StartupType Disabled
+            } else {
+              Set-Service msiserver -StartupType Manual
+            }
+            $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$stage\InstallerAcceptance.ps1`" -Phase $phase"
+            Register-ScheduledTask -TaskName $task -Action $action -User "$env:COMPUTERNAME\$user" -Password $password -RunLevel Limited -Force | Out-Null
+            Start-ScheduledTask $task
+            Start-Sleep 2
+            while ((Get-ScheduledTask $task).State -in 'Running','Queued') { Start-Sleep 2 }
+            Get-Content "$stage\results\$phase.txt" -ErrorAction SilentlyContinue
+            if ((Get-ScheduledTaskInfo $task).LastTaskResult -ne 0 -or !(Test-Path "$stage\results\$phase.pass")) {
+              Get-ChildItem "$stage\results" -Filter '*.log' | ForEach-Object { $_.Name; Get-Content $_ -Tail 30 }
+              throw "$phase failed"
+            }
+          }

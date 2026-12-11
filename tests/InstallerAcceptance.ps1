@@ -1,0 +1,61 @@
+# Runs only as the disposable standard account created by installer-acceptance.yml.
+param([ValidateSet('Fresh','Migration')][string] $Phase)
+$ErrorActionPreference = 'Stop'
+$stage = $PSScriptRoot
+$folder = Join-Path $env:LOCALAPPDATA 'Programs\FluentGit acceptance'
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'FluentGit.lnk'
+$arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FluentGit_is1'
+$family = 'HKCU:\Software\Microsoft\Installer\UpgradeCodes\307F92EA77FB4D643B05EF420A5A00EC'
+$candidate = "$stage\candidate.exe"
+$version = (Get-Item $candidate).VersionInfo.ProductVersion
+function Run([string]$Exe, [string]$Arguments) {
+    $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -WindowStyle Hidden -PassThru -Wait
+    return $p.ExitCode
+}
+function Check($Condition, $Message) {
+    if (!$Condition) { throw $Message }
+    Write-Output "PASS $Message"
+}
+function CheckInstalled {
+    Check (Test-Path $arp) 'Native uninstall registration exists'
+    Check ((Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion -like "$version+*") 'Installed binary matches candidate'
+    Check (Test-Path "$folder\FluentGit.dll") 'Self-contained app files are present'
+    Check (Test-Path $desktop) 'Desktop shortcut exists'
+}
+function RemoveInstalled {
+    $uninstall = (Get-ItemProperty $arp).UninstallString.Trim('"')
+    Check ((Run $uninstall '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART') -eq 0) 'Uninstaller completed'
+    Check (!(Test-Path $arp) -and !(Test-Path "$folder\FluentGit.exe") -and !(Test-Path $desktop)) 'Registration, binaries and shortcut removed'
+}
+try {
+    Start-Transcript "$stage\results\$Phase.txt" | Out-Null
+    Check ($env:USERNAME -eq 'FluentGitTest') 'Disposable standard user'
+    $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+    if ($Phase -eq 'Fresh') {
+        Check ((Get-CimInstance Win32_Service -Filter "Name='msiserver'").StartMode -eq 'Disabled') 'Windows Installer service disabled'
+        Check ((Run $candidate "$silent /DIR=`"$folder`" /TASKS=desktopicon /LOG=`"$stage\results\fresh.log`"") -eq 0) 'Direct per-user installation succeeded'
+        CheckInstalled
+        RemoveInstalled
+    } else {
+        $data = "$env:LOCALAPPDATA\FluentGit"
+        [void][IO.Directory]::CreateDirectory($data)
+        'preserve' | Set-Content "$data\acceptance.txt"
+        $key = 'HKCU:\Software\FluentGit\Installer'
+        New-Item $key -Force | Out-Null
+        New-ItemProperty $key DesktopShortcut -PropertyType DWord -Value 1 -Force | Out-Null
+        Check ((Run "$stage\legacy.exe" "/S /D=$folder") -eq 0) 'Original 1.4.0 installed at custom path'
+        Check ((Test-Path $family) -and (Test-Path $desktop)) 'Legacy MSI and desktop shortcut registered'
+        $blocked = "$env:LOCALAPPDATA\Blocked destination"
+        [void][IO.Directory]::CreateDirectory("$blocked\FluentGit.exe")
+        Check ((Run $candidate "$silent /DIR=`"$blocked`" /LOG=`"$stage\results\rollback.log`"") -ne 0) 'Conflicting destination rejected'
+        Check ((Test-Path $family) -and (Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion -like '1.4.0+*') 'Failed upgrade preserved old registration and executable'
+        Check ((Run $candidate "$silent /LOG=`"$stage\results\upgrade.log`"") -eq 0) 'Major upgrade succeeded'
+        CheckInstalled
+        Check (!(Test-Path $family)) 'Legacy MSI registration retired'
+        Check ((Get-Content "$data\acceptance.txt") -eq 'preserve') 'Upgrade preserved user data'
+        RemoveInstalled
+        Check (Test-Path "$data\acceptance.txt") 'Uninstall preserved user data'
+    }
+    New-Item -Type File "$stage\results\$Phase.pass" | Out-Null
+} catch { Write-Output $_; exit 1 }
+finally { Stop-Transcript | Out-Null }
