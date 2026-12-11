@@ -52,7 +52,8 @@ jobs:
           $sid = (Get-LocalUser $user).SID.Value
           icacls $results.FullName /grant "*${sid}:(OI)(CI)M"
           if ($LASTEXITCODE) { throw 'Could not grant access to test results' }
-          $task = 'FluentGit installer test'
+          $credential = [pscredential]::new("$env:COMPUTERNAME\$user", (ConvertTo-SecureString $password -AsPlainText -Force))
+          Start-Service seclogon
           foreach ($phase in 'Fresh','Migration') {
             if ($phase -eq 'Fresh') {
               $policy = New-Item -Path HKLM:\Software\Policies\Microsoft\Windows\Installer -Force
@@ -60,15 +61,12 @@ jobs:
             } else {
               Remove-ItemProperty -LiteralPath $policy.PSPath -Name DisableMSI
             }
-            $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$stage\InstallerAcceptance.ps1`" -Phase $phase"
-            Register-ScheduledTask -TaskName $task -Action $action -User "$env:COMPUTERNAME\$user" -Password $password -RunLevel Limited -Force | Out-Null
-            Start-ScheduledTask $task
-            Start-Sleep 2
-            while ((Get-ScheduledTask $task).State -in 'Running','Queued') { Start-Sleep 2 }
-            $taskResult = (Get-ScheduledTaskInfo $task).LastTaskResult
+            $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$stage\InstallerAcceptance.ps1`" -Phase $phase"
+            $process = Start-Process "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $arguments -Credential $credential -LoadUserProfile -WorkingDirectory $stage -WindowStyle Hidden -Wait -PassThru
+            $taskResult = $process.ExitCode
             "Test process exited with $taskResult"
             Get-Content "$stage\results\$phase.txt" -ErrorAction SilentlyContinue
-            if ((Get-ScheduledTaskInfo $task).LastTaskResult -ne 0 -or !(Test-Path "$stage\results\$phase.pass")) {
+            if ($taskResult -ne 0 -or !(Test-Path "$stage\results\$phase.pass")) {
               Get-ChildItem "$stage\results" -Filter '*.log' | ForEach-Object { $_.Name; Get-Content $_ -Tail 30 }
               throw "$phase failed"
             }

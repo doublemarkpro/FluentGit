@@ -3,7 +3,8 @@ param([ValidateSet('Fresh','Migration')][string] $Phase)
 $ErrorActionPreference = 'Stop'
 $stage = $PSScriptRoot
 Start-Transcript "$stage\results\$Phase.txt" | Out-Null
-$folder = Join-Path $env:LOCALAPPDATA 'Programs\FluentGit acceptance'
+$profileData = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
+$folder = Join-Path $profileData 'Programs\FluentGit acceptance'
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'Create')) 'FluentGit.lnk'
 $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FluentGit_is1'
 $family = 'HKCU:\Software\Microsoft\Installer\UpgradeCodes\307F92EA77FB4D643B05EF420A5A00EC'
@@ -30,7 +31,7 @@ function RemoveInstalled {
 }
 try {
 
-    Check ($env:USERNAME -eq 'FluentGitTest') 'Disposable standard user'
+    Check ([Security.Principal.WindowsIdentity]::GetCurrent().Name -like '*\FluentGitTest') 'Disposable standard user'
     $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
     if ($Phase -eq 'Fresh') {
         Check ((Run "$stage\legacy.exe" "/S /D=$folder") -eq 1625) 'System policy blocked the actual MSI installer'
@@ -39,7 +40,7 @@ try {
         CheckInstalled
         RemoveInstalled
     } else {
-        $data = "$env:LOCALAPPDATA\FluentGit"
+        $data = "$profileData\FluentGit"
         [void][IO.Directory]::CreateDirectory($data)
         'preserve' | Set-Content "$data\acceptance.txt"
         $key = 'HKCU:\Software\FluentGit\Installer'
@@ -47,7 +48,7 @@ try {
         New-ItemProperty $key DesktopShortcut -PropertyType DWord -Value 1 -Force | Out-Null
         Check ((Run "$stage\legacy.exe" "/S /D=$folder") -eq 0) 'Original 1.4.0 installed at custom path'
         Check ((Test-Path $family) -and (Test-Path $desktop)) 'Legacy MSI and desktop shortcut registered'
-        $blocked = "$env:LOCALAPPDATA\Blocked destination"
+        $blocked = "$profileData\Blocked destination"
         [void][IO.Directory]::CreateDirectory("$blocked\FluentGit.exe")
         Check ((Run $candidate "$silent /DIR=`"$blocked`" /LOG=`"$stage\results\rollback.log`"") -ne 0) 'Conflicting destination rejected'
         Check ((Test-Path $family) -and (Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion -like '1.4.0+*') 'Failed upgrade preserved old registration and executable'
