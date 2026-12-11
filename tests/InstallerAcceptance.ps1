@@ -20,7 +20,7 @@ $desktop = Join-Path $desktopDir.FullName 'FluentGit.lnk'
 $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FluentGit_is1'
 $family = 'HKCU:\Software\Microsoft\Installer\UpgradeCodes\307F92EA77FB4D643B05EF420A5A00EC'
 $candidate = "$stage\candidate.exe"
-$version = (Get-Item $candidate).VersionInfo.ProductVersion
+$version = (Get-Item $candidate).VersionInfo.ProductVersion.Trim()
 function Run([string]$Exe, [string]$Arguments) {
     $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -WindowStyle Hidden -PassThru -Wait
     return $p.ExitCode
