@@ -22,7 +22,9 @@ public static class WorktreeDialog
                 if (tree.Prunable) state += L.Text(" · 目录缺失");
                 var title = tree.Branch ?? (tree.Bare ? L.Text("裸仓库") : L.Text("分离的 HEAD"));
                 row.Children.Add(Label(state.Length == 0 ? title : title + "  " + state.TrimStart(' ', '·'), 14, Ink, true));
-                row.Children.Add(Label(tree.Path, 12, Muted));
+                var pathLabel = Label(tree.Path, 12, Muted);
+                pathLabel.TextWrapping = TextWrapping.Wrap;
+                row.Children.Add(pathLabel);
                 var item = new ListViewItem { Content = row, Tag = tree, HorizontalContentAlignment = HorizontalAlignment.Stretch };
                 Name(item, title + " " + state + " " + tree.Path);
                 ToolTipService.SetToolTip(item, tree.Path + (tree.Reason.Length > 0 ? "\n" + tree.Reason : ""));
@@ -33,7 +35,13 @@ public static class WorktreeDialog
             dialog.CloseButtonText = L.Text("关闭"); dialog.SecondaryButtonText = L.Text("新建工作树");
             GitWorktree? Selected() => (list.SelectedItem as ListViewItem)?.Tag as GitWorktree;
             bool remove = false;
-            var delete = Button(L.Text("移除选中的工作树…"), "\uE74D", (_, _) => { remove = true; dialog.Hide(); });
+            var removeLabel = L.Text("移除选中的工作树…");
+            var removeContent = Row(7);
+            removeContent.Children.Add(new FontIcon { Glyph = "\uE74D", FontSize = 15 });
+            removeContent.Children.Add(new TextBlock { Text = removeLabel, VerticalAlignment = VerticalAlignment.Center });
+            var delete = new Button { Content = removeContent };
+            Name(delete, removeLabel);
+            delete.Click += (_, _) => { remove = true; dialog.Hide(); };
             fields.Children.Add(delete);
             void Validate()
             {
@@ -41,7 +49,10 @@ public static class WorktreeDialog
                 dialog.IsPrimaryButtonEnabled = tree is { Bare: false, Prunable: false } && Directory.Exists(tree.Path);
                 delete.IsEnabled = tree is { Current: false, Main: false, Locked: false, Bare: false };
             }
-            list.SelectionChanged += (_, _) => Validate(); list.SelectedIndex = 0; Validate();
+            list.SelectionChanged += (_, _) => Validate();
+            list.SelectedItem = list.Items.OfType<ListViewItem>().FirstOrDefault(i => i.Tag is GitWorktree { Current: true })
+                ?? list.Items.FirstOrDefault();
+            Validate();
             var result = await dialog.ShowAsync();
             if (result == ContentDialogResult.Primary && Selected() is { } selected) return selected.Path;
             if (result == ContentDialogResult.Secondary)
@@ -51,7 +62,8 @@ public static class WorktreeDialog
                 return path;
             }
             if (!remove || Selected() is not { } removing) return null;
-            var confirm = new ContentDialog { XamlRoot = root, Title = L.Text("移除工作树"), CloseButtonText = L.Text("取消"),
+            var confirm = new ContentDialog { XamlRoot = root, RequestedTheme = dialog.RequestedTheme,
+                Title = L.Text("移除工作树"), CloseButtonText = L.Text("取消"),
                 PrimaryButtonText = L.Text("移除目录"), DefaultButton = ContentDialogButton.Close,
                 Content = L.Format($"Git 将移除以下工作树目录及其中被忽略的文件。分支会保留。\n\n{removing.Path}") };
             if (await confirm.ShowAsync() == ContentDialogResult.Primary) await repo.RemoveWorktreeAsync(removing);

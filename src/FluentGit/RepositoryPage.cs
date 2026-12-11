@@ -18,6 +18,7 @@ internal sealed partial class RepositoryPage : Grid
     private readonly ChangesView changes = new();
     private readonly RepositoryBrowser browser;
     private readonly HashSet<string> folded = [];
+    private readonly HashSet<string> foldedSearchRemotes = [];
     private readonly HashSet<string> pinned = [];
     private readonly TextBox refFilter = new() { PlaceholderText = L.Text("筛选引用"), MinWidth = 0 };
     private IReadOnlyList<GitWorktree> worktrees = [];
@@ -32,6 +33,7 @@ internal sealed partial class RepositoryPage : Grid
     private bool boundChanges, navVisible = true;
     private double sidebarWidth = 219;
     internal double SidebarWidth => sidebarWidth;
+    internal const double CompactCommandWidth = 32;
     internal Grid BranchIndicator { get; } = new() { ColumnSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
     internal CommandBar Toolbar { get; } = new() { Background = Brush(CanvasColor),
         DefaultLabelPosition = CommandBarDefaultLabelPosition.Right, IsDynamicOverflowEnabled = true };
@@ -70,22 +72,31 @@ internal sealed partial class RepositoryPage : Grid
         toggle.Style = (Style)Application.Current.Resources["SidebarToggleStyle"];
         head.TextLineBounds = TextLineBounds.Tight;
         Toolbar.Resources["AppBarThemeCompactHeight"] = 40d;
-        void Command(AppBarButton button, string title, string glyph, Func<Task> action, bool primary = false)
+        void Command(AppBarButton button, string title, string glyph, Func<Task> action)
         {
             button.Label = title; button.Icon = Icon(glyph); button.Click += async (_, _) => await action();
-            (primary ? Toolbar.PrimaryCommands : Toolbar.SecondaryCommands).Add(button);
+            ToolTipService.SetToolTip(button, title);
+            void Fit(DependencyObject _, DependencyProperty __) => button.MaxWidth =
+                Toolbar.DefaultLabelPosition == CommandBarDefaultLabelPosition.Collapsed && !(Toolbar.IsOpen && button.IsInOverflow) ? CompactCommandWidth : double.PositiveInfinity;
+            Toolbar.RegisterPropertyChangedCallback(CommandBar.DefaultLabelPositionProperty, Fit);
+            Toolbar.RegisterPropertyChangedCallback(CommandBar.IsOpenProperty, Fit);
+            button.RegisterPropertyChangedCallback(AppBarButton.IsInOverflowProperty, Fit);
+            Toolbar.PrimaryCommands.Add(button);
         }
-        Command(fetch, L.Text("获取"), "\uE895", FetchSelectedAsync, true);
-        Command(pull, L.Text("拉取"), "\uE896", () => SyncAsync(false), true);
-        Command(push, L.Text("推送"), "\uE898", () => SyncAsync(true), true);
+        Command(fetch, L.Text("获取"), "\uEBD3", FetchSelectedAsync);
+        Command(pull, L.Text("拉取"), "\uE896", () => SyncAsync(false));
+        Command(push, L.Text("推送"), "\uE898", () => SyncAsync(true));
         Command(branch, L.Text("新建分支"), BranchGlyph, NewBranchAsync);
         Command(stash, L.Text("储藏"), "\uE7B8", StashAsync);
-        Command(new(), L.Text("刷新"), "\uE72C", RefreshSafelyAsync);
-        Toolbar.SecondaryCommands.Add(new AppBarSeparator());
+        var refresh = new AppBarButton();
+        Command(refresh, L.Text("刷新"), "\uE72C", RefreshSafelyAsync);
+        ToolTipService.SetToolTip(fetch, L.Text("从远程下载提交并更新远程跟踪分支"));
+        ToolTipService.SetToolTip(refresh, L.Text("重新读取本地仓库状态（F5）"));
         ExtraCommands(Toolbar);
         var workspace = new Grid(); workspace.ColumnDefinitions.Add(navColumn); workspace.ColumnDefinitions.Add(StarCol());
         var side = new Grid(); side.RowDefinitions.Add(AutoRow()); side.RowDefinitions.Add(StarRow());
-        Chrome.Name(refFilter,L.Text("筛选引用")); refFilter.TextChanged += (_, _) => BuildSidebar();
+        Chrome.Name(refFilter,L.Text("筛选引用"));
+        refFilter.TextChanged += (_, _) => { foldedSearchRemotes.Clear(); BuildSidebar(); };
         var filterRow = new Grid { ColumnSpacing = 4, Margin = new(5, 6, 8, 2) };
         filterRow.ColumnDefinitions.Add(AutoCol()); filterRow.ColumnDefinitions.Add(StarCol());
         Place(filterRow, toggle); Place(filterRow, refFilter, column: 1); Place(side, filterRow);
@@ -228,14 +239,23 @@ internal sealed partial class RepositoryPage : Grid
             return icon;
         }
         void Add(string title, string glyph, Func<Task> action, (string View, string? Reference)? destination = null, string? hint = null,
-            string? badge = null, MenuFlyout? menu = null)
+            string? badge = null, MenuFlyout? menu = null, StackPanel? parentList = null, bool? expanded = null,
+            string? accessibleName = null)
         {
-            var row = new Grid { ColumnSpacing = 9, VerticalAlignment = VerticalAlignment.Center };
+            var list = parentList ?? links;
+            var row = new Grid { ColumnSpacing = expanded.HasValue ? 5 : 9, VerticalAlignment = VerticalAlignment.Center };
+            int iconColumn = 0;
+            if (expanded is bool open)
+            {
+                row.ColumnDefinitions.Add(AutoCol());
+                Place(row, SidebarIcon(open ? "\uE70D" : "\uE76C", 9));
+                iconColumn++;
+            }
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol());
             var icon = SidebarIcon(glyph, 14);
-            var label = SidebarLabel(title, 13, Ink);
-            Place(row, icon); Place(row, label, column: 1);
-            if (!string.IsNullOrEmpty(badge)) Place(row, SidebarLabel(badge, 11, Muted, true), column: 2);
+            var label = SidebarLabel(title, 13, Ink, expanded.HasValue);
+            Place(row, icon, column: iconColumn); Place(row, label, column: iconColumn + 1);
+            if (!string.IsNullOrEmpty(badge)) Place(row, SidebarLabel(badge, 11, Muted, true), column: iconColumn + 2);
             var button = new Button { Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 VerticalContentAlignment = VerticalAlignment.Center, Background = Brush(CanvasColor), BorderThickness = new(0), CornerRadius = new(6), Padding = new(10, 6, 10, 6) };
             if (destination is { } key)
@@ -246,17 +266,17 @@ internal sealed partial class RepositoryPage : Grid
                     label.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
                     button.Background = Brush(selected ? Tint : CanvasColor);
                 };
-            Chrome.Name(button, title); ToolTipService.SetToolTip(button, hint ?? title); button.Click += async (_, _) => await action();
+            Chrome.Name(button, accessibleName ?? title); ToolTipService.SetToolTip(button, hint ?? title); button.Click += async (_, _) => await action();
             if (menu is not null)
             {
                 button.ContextFlyout = menu;
                 var holder = new Grid();
                 holder.ColumnDefinitions.Add(StarCol()); holder.ColumnDefinitions.Add(AutoCol());
-                var more = IconButton(L.Format($"{title}操作"), "\uE712", (_, _) => { });
+                var more = IconButton(L.Format($"{accessibleName ?? title}操作"), "\uE712", (_, _) => { });
                 more.Width = 25; more.Height = 26; more.Flyout = menu;
-                Place(holder, button); Place(holder, more, column: 1); links.Children.Add(holder);
+                Place(holder, button); Place(holder, more, column: 1); list.Children.Add(holder);
             }
-            else links.Children.Add(button);
+            else list.Children.Add(button);
         }
         bool Section(string name, int? count = null)
         {
@@ -286,7 +306,7 @@ internal sealed partial class RepositoryPage : Grid
         {
             foreach (var tree in worktrees.Where(t => !t.Current && !t.Bare && !t.Prunable && Matches(t.Path)))
                 Add(tree.Branch ?? Path.GetFileName(tree.Path), BranchGlyph, () => window.OpenAsync(tree.Path), hint: tree.Path, menu: PathMenu(tree.Path));
-            Add(L.Text("管理工作树…"), "\uE8B7", WorktreesAsync);
+            Add(L.Text("管理工作树"), "\uE8B7", WorktreesAsync);
         }
         if (pinned.Count > 0 && Section("已固定"))
             foreach (var b in state.Branches.Where(b => pinned.Contains(FullRef(b)) && Matches(b.Name)))
@@ -319,19 +339,38 @@ internal sealed partial class RepositoryPage : Grid
         }
         if (Section("远程", state.Remotes.Count))
         {
+            bool filtering = !string.IsNullOrWhiteSpace(refFilter.Text);
+            var remoteFolds = filtering ? foldedSearchRemotes : folded;
+            var byLength = state.Remotes.OrderByDescending(r => r.Length).ToArray();
+            var remoteBranches = state.Branches.Where(b => b.Remote && Matches(b.Name))
+                .ToLookup(b => byLength.FirstOrDefault(r => b.Name.StartsWith(r + "/", StringComparison.Ordinal)));
             foreach (var remote in state.Remotes)
             {
+                var branches = remoteBranches[remote];
+                if (filtering && !Matches(remote) && !branches.Any()) continue;
+                string foldKey = "remote/" + remote;
+                bool expanded = !remoteFolds.Contains(foldKey);
                 var menu = new MenuFlyout();
                 menu.Items.Add(Item(L.Text("获取 ") + remote, () => MutateAsync(L.Text("获取"), () => window.NetworkAsync(L.Text("获取"), token => Repository.FetchAsync(remote, token)))));
                 menu.Items.Add(Item(L.Text("修改远程地址…"), () => EditRemoteAsync(remote)));
                 AddGraphVisibilityItem(menu, "refs/remotes/" + remote + "/");
                 menu.Items.Add(Item(L.Text("移除远程"), () => ConfirmWriteAsync(L.Text("移除远程"), remote, () => Repository.RemoveRemoteAsync(remote))));
-                Add(remote, "\uE774", () => { if (!folded.Remove("remote/" + remote)) folded.Add("remote/" + remote); BuildSidebar(); return Task.CompletedTask; }, menu: menu);
-                if (folded.Contains("remote/" + remote) && refFilter.Text.Length == 0) continue;
-                foreach (var b in state.Branches.Where(b => b.Remote && b.Name.StartsWith(remote + "/", StringComparison.Ordinal) && Matches(b.Name)))
+                Add(remote, "\uE774", () =>
+                {
+                    if (!remoteFolds.Remove(foldKey)) remoteFolds.Add(foldKey);
+                    if (!filtering) SaveSidebar();
+                    BuildSidebar();
+                    return Task.CompletedTask;
+                }, menu: menu, expanded: expanded);
+                if (!expanded || !branches.Any()) continue;
+                var children = new StackPanel { Spacing = 1 };
+                links.Children.Add(new Border { Child = children, BorderBrush = Brush(Line), BorderThickness = new(1, 0, 0, 0),
+                    Margin = new(25, 0, 0, 3), Padding = new(6, 0, 0, 0) });
+                foreach (var b in branches)
                 {
                     string r = "refs/remotes/" + b.Name;
-                    Add(b.Name[(remote.Length + 1)..], BranchGlyph, () => NavigateAsync("history", r), ("history", r), b.Name, menu: BranchMenu(b));
+                    Add(b.Name[(remote.Length + 1)..], BranchGlyph, () => NavigateAsync("history", r), ("history", r), b.Name,
+                        menu: BranchMenu(b), parentList: children, accessibleName: b.Name);
                 }
             }
             Add(L.Text("添加远程…"), "\uE710", AddRemoteAsync);

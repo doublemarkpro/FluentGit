@@ -40,7 +40,9 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     private CancellationTokenSource? reading;
     private DateOnly selectedDay = DateOnly.FromDateTime(DateTime.Today);
     private DateOnly month;
-    private bool calendar;
+    private enum ActivityView { Timeline, Calendar, Heatmap }
+    private ActivityView view;
+    private bool defaultDates = true, settingDates, haveLineCounts;
     private DateOnly? Start => StartPicker.Date is { } d ? DateOnly.FromDateTime(d.DateTime) : null;
     private DateOnly? End => EndPicker.Date is { } d ? DateOnly.FromDateTime(d.DateTime) : null;
     private static CultureInfo Culture => CultureInfo.CurrentUICulture;
@@ -52,10 +54,12 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         this.window = window;
         InitializeComponent();
         MonthHost.Child = monthGrid;
-        TitleText.Text = L.Text("开发活动");
+        TitleText.Text = L.Text("提交统计");
         RepositoriesText.Text = L.Text("统计仓库");
         ConfigureViewButton(TimelineButton, "时间线", Symbol.List);
         ConfigureViewButton(CalendarButton, "日历", Symbol.Calendar);
+        ConfigureViewButton(HeatmapButton, "热力图", Symbol.ViewAll);
+        InitializeHeatmap();
         StartLabel.Text = L.Text("开始日期"); EndLabel.Text = L.Text("结束日期");
         Chrome.Name(StartPicker, StartLabel.Text); Chrome.Name(EndPicker, EndLabel.Text);
         StartPicker.Language = EndPicker.Language = Culture.Name;
@@ -64,12 +68,12 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         ConfigureButton(Previous, "上个月"); ConfigureButton(Next, "下个月");
         StartPicker.Date = DateTime.Today.AddDays(-6); EndPicker.Date = DateTime.Today;
         month = FirstOfMonth(selectedDay);
-        StartPicker.DateChanged += async (_, _) => await ReloadAsync();
-        EndPicker.DateChanged += async (_, _) => await ReloadAsync();
+        StartPicker.DateChanged += DatesChanged;
+        EndPicker.DateChanged += DatesChanged;
         Results.SizeChanged += (_, e) =>
         {
             double height = e.NewSize.Height;
-            CalendarScroll.MaxHeight = height - Math.Min(144, height * .32);
+            HeatmapScroll.MaxHeight = CalendarScroll.MaxHeight = height - Math.Min(144, height * .32);
         };
         Body.SizeChanged += (_, e) =>
         {
@@ -91,7 +95,7 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         double width = MainPane.ActualWidth;
         if (width <= 0) return;
         double scale = Math.Max(1, StartLabel.FontSize / 13);
-        bool stack = width < 395 * scale;
+        bool stack = width < 510 * scale;
         Grid.SetRow(ViewModes, stack ? 1 : 0); Grid.SetColumn(ViewModes, stack ? 0 : 1);
         Grid.SetColumnSpan(ViewModes, stack ? 2 : 1);
         StartGroup.Orientation = EndGroup.Orientation = width < 510 * scale ? Orientation.Vertical : Orientation.Horizontal;
@@ -253,8 +257,14 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     }
 
     private async void RefreshClicked(object sender, RoutedEventArgs args) => await ReloadAsync();
-    private void SelectTimeline(object sender, RoutedEventArgs args) { calendar = false; Render(); }
-    private void SelectCalendar(object sender, RoutedEventArgs args) { calendar = true; Render(); }
+    private void SelectTimeline(object sender, RoutedEventArgs args) { view = ActivityView.Timeline; Render(); }
+    private void SelectCalendar(object sender, RoutedEventArgs args) { view = ActivityView.Calendar; Render(); }
+    private async void DatesChanged(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
+    {
+        if (settingDates) return;
+        defaultDates = false;
+        await ReloadAsync();
+    }
     private async void OpenCommit(object sender, ItemClickEventArgs args)
     {
         if (args.ClickedItem is ActivityListRow row) await window.OpenActivityCommitAsync(row.Commit);
@@ -270,6 +280,8 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         {
             var paths = Projects.Where(p => p.Value.Selected).Select(p => p.Key).ToArray();
             var start = Start; var end = End;
+            bool includeLines = view == ActivityView.Heatmap;
+            haveLineCounts = false;
             commits = []; days = commits.ToLookup(c => c.Day); totals.Clear();
             string notice = start == null || end == null ? L.Text("请选择开始日期和结束日期。")
                 : end < start ? L.Text("结束日期不能早于开始日期。") : paths.Length == 0 ? L.Text("请选择要统计的仓库。") : "";
@@ -280,9 +292,10 @@ internal sealed partial class DevelopmentActivityPage : UserControl
             }
             Render();
             if (notice.Length != 0) return;
-            var data = await DevelopmentActivity.ReadAsync(paths, start!.Value, end!.Value, request.Token);
+            var data = await DevelopmentActivity.ReadAsync(paths, start!.Value, end!.Value, request.Token, includeLineCounts: includeLines);
             if (request.IsCancellationRequested) return;
             commits = data.Commits; days = commits.ToLookup(c => c.Day);
+            haveLineCounts = includeLines;
             totals = commits.CountBy(c => c.Root, StringComparer.OrdinalIgnoreCase).ToDictionary(StringComparer.OrdinalIgnoreCase);
             SetNotice(string.Join("\n", data.Errors.Select(p => ProjectName(p.Key) + " · " + p.Value)));
         }
@@ -305,29 +318,39 @@ internal sealed partial class DevelopmentActivityPage : UserControl
 
     private void Render()
     {
-        CalendarButton.IsChecked = calendar; TimelineButton.IsChecked = !calendar;
+        bool calendar = view == ActivityView.Calendar, heatmap = view == ActivityView.Heatmap;
+        CalendarButton.IsChecked = calendar; HeatmapButton.IsChecked = heatmap; TimelineButton.IsChecked = view == ActivityView.Timeline;
         Busy.Visibility = Busy.IsActive ? Visibility.Visible : Visibility.Collapsed;
         int selected = Projects.Values.Count(p => p.Selected);
         SummaryText.Text = L.Format($"{selected} 个仓库 · {commits.Count} 条提交");
         foreach (var (path, count) in counts)
             count.Text = Projects[path].Selected && !Busy.IsActive ? totals.GetValueOrDefault(path).ToString(Culture) : "";
         CalendarScroll.Visibility = calendar ? Visibility.Visible : Visibility.Collapsed;
-        CalendarHeight.Height = calendar ? GridLength.Auto : new(0);
+        HeatmapScroll.Visibility = heatmap ? Visibility.Visible : Visibility.Collapsed;
+        CalendarHeight.Height = calendar || heatmap ? GridLength.Auto : new(0);
         if (calendar) DrawMonth();
-        var list = calendar ? days[selectedDay] : commits;
+        if (heatmap) DrawHeatmap();
+        DrawCommitList();
+    }
+
+    private void DrawCommitList()
+    {
+        bool daily = view != ActivityView.Timeline;
+        var list = daily ? days[selectedDay] : commits;
         var rows = new List<ActivityListRow>();
         DateOnly? previous = null;
         foreach (var commit in list)
         {
-            string heading = !calendar && commit.Day != previous
+            string heading = !daily && commit.Day != previous
                 ? commit.Day.ToString("D", Culture) + "  ·  " + CommitCount(days[commit.Day].Count()) : "";
             rows.Add(new(commit, ProjectName(commit.Root), ColorsFor(commit.Root), heading));
             previous = commit.Day;
         }
-        ListTitle.Visibility = calendar ? Visibility.Visible : Visibility.Collapsed;
-        if (calendar) ListTitle.Text = selectedDay.ToString("D", Culture) + "  ·  " + CommitCount(rows.Count);
+        ListTitle.Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
+        if (daily) ListTitle.Text = selectedDay.ToString("D", Culture) + "  ·  " + CommitCount(rows.Count);
+        if (view == ActivityView.Heatmap && haveLineCounts) ListTitle.Text += "  ·  " + LineSummary(days[selectedDay]);
         CommitList.ItemsSource = rows;
         EmptyText.Text = rows.Count == 0 && !Busy.IsActive && Notice.Visibility != Visibility.Visible
-            ? calendar ? L.Text("这一天没有提交。") : L.Text("所选日期内没有提交。") : "";
+            ? daily ? L.Text("这一天没有提交。") : L.Text("所选日期内没有提交。") : "";
     }
 }

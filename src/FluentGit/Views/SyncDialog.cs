@@ -33,7 +33,8 @@ public static class SyncDialog
     internal static ContentDialog Form(XamlRoot root, string title, StackPanel fields, string primary)
     {
         fields.Width = Math.Clamp(root.Size.Width - 96, 255, 430);
-        return new ContentDialog { XamlRoot = root, Title = title, PrimaryButtonText = primary, CloseButtonText = L.Text("取消"),
+        return new ContentDialog { XamlRoot = root, RequestedTheme = (root.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default,
+            Title = title, PrimaryButtonText = primary, CloseButtonText = L.Text("取消"),
             Content = new ScrollViewer { Content = fields, MaxHeight = Math.Max(180, root.Size.Height - 220) }, DefaultButton = ContentDialogButton.Close };
     }
 

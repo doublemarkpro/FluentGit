@@ -227,9 +227,20 @@ internal sealed partial class MainWindow
         double leading = Math.Clamp(preferred, 104, Math.Max(104, width - 450));
         brandColumn.Width = destinationColumn.Width = new(leading);
         double room = Math.Max(0, width - leading);
+        double fontScale = Math.Max(1, Settings.InterfaceFontSize / 14);
+        bool compact = room < 700 * fontScale;
+        double commands = compact ? 6 * RepositoryPage.CompactCommandWidth + 48 : 570 * fontScale;
+        const double minimumTabWidth = 132;
+        bool compactRowFits = compact && room >= minimumTabWidth + 64 + commands;
         branchHost.MaxWidth = Math.Min(190, room * .22);
-        // Keep the active branch and overflow menu reachable even with many open repositories.
-        tabs.MaxWidth = Settings.VerticalTabs ? 180 : current == null ? room : Math.Max(48, room - branchHost.MaxWidth - Math.Min(278, room * .40));
+        if (compactRowFits)
+            branchHost.MaxWidth = Math.Min(branchHost.MaxWidth, room - minimumTabWidth - commands);
+        if (current != null)
+        {
+            current.Toolbar.DefaultLabelPosition = compact ? CommandBarDefaultLabelPosition.Collapsed : CommandBarDefaultLabelPosition.Right;
+            current.Toolbar.IsDynamicOverflowEnabled = !compactRowFits;
+        }
+        tabs.MaxWidth = Settings.VerticalTabs ? 180 : current == null ? room : Math.Max(minimumTabWidth, room - branchHost.MaxWidth - commands);
     }
     private void UpdateZoom()
     {

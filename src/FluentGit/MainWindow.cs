@@ -20,7 +20,7 @@ internal sealed partial class MainWindow : Window
     private readonly ColumnDefinition brandColumn = new(), destinationColumn = new();
     private readonly Grid tabs = new() { ColumnSpacing = 2 };
     private readonly Border branchHost = new() { BorderBrush = Brush(Line), BorderThickness = new(1, 0, 0, 0),
-        Padding = new(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        Padding = new(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border commandHost = new();
     private readonly StackPanel tabList = Row(5);
     private readonly ScrollViewer tabScroll = new();
@@ -44,6 +44,7 @@ internal sealed partial class MainWindow : Window
     private readonly Button cancelNetwork = new() { Visibility = Visibility.Collapsed, Padding = new(8, 1, 8, 1), FontSize = 12 };
     private readonly List<(string Label, CancellationTokenSource Source)> networkRequests = [];
     private RepositoryPage? current;
+    private string? lastRepositoryRoot;
     private int busyCount;
     private bool windowWasInactive;
     private readonly Windows.UI.ViewManagement.UISettings systemColors = new();
@@ -61,8 +62,7 @@ internal sealed partial class MainWindow : Window
         var area = display.WorkArea;
         AppWindow.Resize(new SizeInt32(Math.Min(area.Width, 1380), Math.Min(area.Height, 900)));
         ApplicationIcon.Attach(this);
-        for (int i = 0; i < 6; i++) frame.RowDefinitions.Add(i == 4 ? StarRow() : AutoRow());
-        frame.RowDefinitions[2].Height = new GridLength(2);
+        for (int i = 0; i < 5; i++) frame.RowDefinitions.Add(i == 3 ? StarRow() : AutoRow());
         var titleRow = new Grid { MinHeight = 42, Background = Brush(CanvasColor) };
         titleRow.ColumnDefinitions.Add(brandColumn); titleRow.ColumnDefinitions.Add(AutoCol()); titleRow.ColumnDefinitions.Add(StarCol());
         var brand = Row(9);
@@ -96,18 +96,20 @@ internal sealed partial class MainWindow : Window
         Place(tabs, tabScroll);
         openTab = IconButton(L.Text("打开仓库 (Ctrl+O)"), "\uE710", async (_, _) => await OpenFolderAsync());
         Place(tabs, openTab, column: 1);
-        Place(frame, progress, 2);
+        progress.VerticalAlignment = VerticalAlignment.Bottom;
+        progress.IsHitTestVisible = false;
+        Place(frame, progress, 1);
         progressDelay.Tick += (_, _) =>
         {
             progressDelay.Stop();
             if (pendingOperations > 0) { progress.Visibility = Visibility.Visible; progress.IsIndeterminate = true; }
         };
-        Place(frame, message, 3);
+        Place(frame, message, 2);
         workspaceHost.ColumnDefinitions.Add(AutoCol()); workspaceHost.ColumnDefinitions.Add(StarCol());
         page.Content = pages;
         var zoomBox = new Viewbox { Stretch = Stretch.Uniform, Child = page };
         zoomHost.Children.Add(zoomBox); zoomHost.SizeChanged += (_, _) => UpdateZoom();
-        Place(workspaceHost, zoomHost, column: 1); Place(frame, workspaceHost, 4);
+        Place(workspaceHost, zoomHost, column: 1); Place(frame, workspaceHost, 3);
         var footer = new Grid { Padding = new(17, 4, 17, 5), ColumnSpacing = 14, BorderBrush = Brush(Line), BorderThickness = new(0, 1, 0, 0) };
         footer.ColumnDefinitions.Add(AutoCol()); footer.ColumnDefinitions.Add(StarCol());
         var live = Row(7);
@@ -118,7 +120,7 @@ internal sealed partial class MainWindow : Window
         var activity = IconButton(L.Text("操作记录"), "\uE9D9", async (_, _) => await ActivityAsync()); activity.Height = 22; live.Children.Add(activity);
         pathLabel.HorizontalAlignment = HorizontalAlignment.Right;
         Place(footer, live); Place(footer, pathLabel, column: 1);
-        Place(frame, footer, 5);
+        Place(frame, footer, 4);
         Content = frame;
         BuildMenus(); ApplyAppearance(); DockTabs(); UpdateNotificationPolling();
         frame.ActualThemeChanged += (_, _) => ApplyPalette();
@@ -210,7 +212,6 @@ internal sealed partial class MainWindow : Window
                 VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
             Chrome.Name(button, name);
-            button.Click += (_, _) => choose();
             button.BorderThickness = new(0); button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             button.MaxWidth = 220;
             if (session is not null)
@@ -226,6 +227,7 @@ internal sealed partial class MainWindow : Window
                 BorderBrush = Brush(selected ? Line : CanvasColor), BorderThickness = new(1) };
             if (session is null)
             {
+                button.Click += (_, _) => choose();
                 ToolTipService.SetToolTip(button, name);
                 button.Padding = new(4);
                 button.HorizontalContentAlignment = HorizontalAlignment.Center;
@@ -244,13 +246,14 @@ internal sealed partial class MainWindow : Window
             }
             else
             {
+                AttachTabDrag(tab, button, session, choose);
                 tabList.Children.Add(tab);
                 if (selected) tab.Loaded += (_, _) => tab.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
             }
         }
         bool activitySelected = activityPage?.Visibility == Visibility.Visible;
         AddTab(L.Text("仓库中心"), "\uE80F", current is null && !activitySelected, ShowHome, shortName: L.Text("首页"));
-        AddTab(L.Text("开发活动"), "\uE787", activitySelected, () => _ = ShowDevelopmentActivityAsync(), shortName: L.Text("活动"));
+        AddTab(L.Text("提交统计"), "\uE787", activitySelected, () => _ = ShowDevelopmentActivityAsync(), shortName: L.Text("统计"));
         foreach (var session in sessions)
             AddTab(TabName(session), "\uE8B7", current == session, () => _ = ActivateAsync(session), session);
         UpdateMenus();
@@ -277,20 +280,21 @@ internal sealed partial class MainWindow : Window
         if (current != null) current.Visibility = Visibility.Collapsed;
         if (homePage != null) homePage.Visibility = Visibility.Collapsed;
         current = session;
+        lastRepositoryRoot = session.Repository.Root;
         session.Visibility = Visibility.Visible;
         pathLabel.Text = session.Repository.Root;
         Title = session.Name + " · FluentGit"; status.Text = L.Text("就绪"); message.IsOpen = false;
         DrawTabs(); await session.RefreshIfChangedAsync();
     }
     internal async Task OpenAsync(string path) => await RunAsync(L.Text("打开仓库"), async () => await OpenRepositoryAsync(await GitRepository.OpenAsync(path)));
-    private Task ShowDevelopmentActivityAsync() => RunAsync(L.Text("开发活动"), async () =>
+    private Task ShowDevelopmentActivityAsync() => RunAsync(L.Text("提交统计"), async () =>
     {
         if (current != null) current.Visibility = Visibility.Collapsed;
         if (homePage != null) homePage.Visibility = Visibility.Collapsed;
         current = null;
         if (activityPage == null) { activityPage = new(this); pages.Children.Add(activityPage); }
         activityPage.Visibility = Visibility.Visible;
-        Title = L.Text("开发活动") + " · FluentGit";
+        Title = L.Text("提交统计") + " · FluentGit";
         pathLabel.Text = ""; message.IsOpen = false;
         DrawTabs();
         await activityPage.ActivateAsync(sessions.Select(s => s.Repository.Root), recent.Paths);

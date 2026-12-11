@@ -5,12 +5,14 @@ namespace FluentGit.Core;
 public sealed record ActivityCommit(string Root, string Hash, string Author, string Subject, DateTimeOffset Time)
 {
     public DateOnly Day => DateOnly.FromDateTime(Time.DateTime);
+    public long AddedLines { get; init; }
+    public long DeletedLines { get; init; }
 }
 
 public sealed record DevelopmentActivity(IReadOnlyList<ActivityCommit> Commits, IReadOnlyDictionary<string, string> Errors)
 {
     public static async Task<DevelopmentActivity> ReadAsync(IEnumerable<string> paths, DateOnly start, DateOnly end,
-        CancellationToken cancellationToken = default, TimeZoneInfo? zone = null)
+        CancellationToken cancellationToken = default, TimeZoneInfo? zone = null, bool includeLineCounts = false)
     {
         if (end < start) throw new ArgumentOutOfRangeException(nameof(end));
         var roots = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -21,7 +23,9 @@ public sealed record DevelopmentActivity(IReadOnlyList<ActivityCommit> Commits, 
             try
             {
                 var repo = await GitRepository.OpenAsync(path, cancellationToken).ConfigureAwait(false);
-                return (await repo.ActivityCommitsAsync(start, end, zone ?? TimeZoneInfo.Local, cancellationToken).ConfigureAwait(false), null);
+                var commits = await repo.ActivityCommitsAsync(start, end, zone ?? TimeZoneInfo.Local, cancellationToken).ConfigureAwait(false);
+                if (includeLineCounts) await repo.ReadActivityLineCountsAsync(commits, cancellationToken).ConfigureAwait(false);
+                return (commits, null);
             }
             catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or Win32Exception)
             {

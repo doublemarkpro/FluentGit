@@ -61,6 +61,42 @@ public sealed partial class GitRepository
         return results;
     }
 
+    internal async Task ReadActivityLineCountsAsync(List<ActivityCommit> commits, CancellationToken token)
+    {
+        // Work on the same snapshot of hashes as the timeline. Skip merge diffs so merged work is counted once.
+        var args = new[] { "diff-tree", "--stdin", "--root", "-r", "--diff-merges=off", "--find-renames",
+            "--no-ext-diff", "--no-textconv", "--format=%H", "--numstat" };
+        for (int first = 0; first < commits.Count; first += 128)
+        {
+            var batch = commits.GetRange(first, Math.Min(128, commits.Count - first));
+            var indices = batch.Select((c, i) => (c.Hash, Index: first + i)).ToDictionary(p => p.Hash, p => p.Index);
+            var output = await ReadAsync(args, token, string.Join('\n', indices.Keys) + "\n").ConfigureAwait(false);
+            using var lines = new StringReader(output);
+            int index = -1;
+            long added = 0, deleted = 0;
+            void Save()
+            {
+                if (index >= 0) commits[index] = commits[index] with { AddedLines = added, DeletedLines = deleted };
+            }
+            while (lines.ReadLine() is { } line)
+            {
+                token.ThrowIfCancellationRequested();
+                if (indices.TryGetValue(line, out int next))
+                {
+                    Save(); index = next; added = deleted = 0;
+                    continue;
+                }
+                // Without -z Git quotes embedded tabs and newlines in names. Binary files have "-" for both counts.
+                var fields = line.Split('\t', 3);
+                if (fields.Length == 3 && long.TryParse(fields[0], out long a) && long.TryParse(fields[1], out long d))
+                {
+                    added += a; deleted += d;
+                }
+            }
+            Save();
+        }
+    }
+
     private async Task<string[]> ActivityFieldsAsync(string format, DateOnly start, DateOnly end, string? revision, CancellationToken token)
     {
         // Use a wide UTC envelope. Only the caller's local calendar dates determine inclusion.

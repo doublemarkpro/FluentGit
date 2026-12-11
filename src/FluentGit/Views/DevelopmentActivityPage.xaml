@@ -39,6 +39,7 @@
                 <StackPanel x:Name="ViewModes" Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                     <ToggleButton x:Name="TimelineButton" Click="SelectTimeline"/>
                     <ToggleButton x:Name="CalendarButton" Click="SelectCalendar"/>
+                    <ToggleButton x:Name="HeatmapButton" Click="SelectHeatmap"/>
                 </StackPanel>
             </Grid>
             <Grid Grid.Row="1" HorizontalAlignment="Left" ColumnSpacing="8">
@@ -68,6 +69,24 @@
                         </Grid>
                         <Grid x:Name="Weekdays" ColumnSpacing="2"/>
                         <Border x:Name="MonthHost"/>
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer x:Name="HeatmapScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="8" Padding="1,2,1,5">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <TextBlock x:Name="HeatYear" VerticalAlignment="Center" FontWeight="SemiBold" local:UiText.BaseSize="15"/>
+                                <Button x:Name="PrevYear" Click="PreviousYearClicked" Padding="5"><FontIcon Glyph="&#xE76B;" FontSize="12"/></Button>
+                                <Button x:Name="NextYear" Click="NextYearClicked" Padding="5"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button>
+                                <Button x:Name="FullYear" Click="FullYearClicked" Padding="8,3"/>
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" x:Name="HeatMetric" MinWidth="0" HorizontalAlignment="Left" SelectionChanged="MetricChanged"/>
+                        </Grid>
+                        <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <Grid x:Name="HeatGrid" HorizontalAlignment="Left" RowSpacing="3" ColumnSpacing="3" Margin="2,2,4,9"/>
+                        </ScrollViewer>
+                        <StackPanel x:Name="HeatLegend" Orientation="Horizontal" Spacing="6"/>
                     </StackPanel>
                 </ScrollViewer>
                 <TextBlock Grid.Row="1" x:Name="ListTitle" FontWeight="SemiBold" local:UiText.BaseSize="14"/>

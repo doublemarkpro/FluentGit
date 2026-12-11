@@ -34,6 +34,36 @@ internal static class DevelopmentActivityAcceptance
         if (none.Commits.Count != 0 || none.Errors.Count != 0) throw new Exception("Empty repository treated as a failure");
         try { await DevelopmentActivity.ReadAsync([a], day, day, new CancellationToken(true)); throw new Exception("Activity read ignored cancellation"); }
         catch (OperationCanceledException) { }
+        await File.WriteAllTextAsync(Path.Combine(empty, "notes.txt"), "one\ntwo\n");
+        await File.WriteAllBytesAsync(Path.Combine(empty, "binary.dat"), [0, 1, 0, 2]);
+        await Git(empty, null, "add", ".");
+        await Commit(empty, "2026-12-08T01:00:00Z", "add text and binary");
+        await Git(empty, null, "checkout", "-b", "edits");
+        await File.WriteAllTextAsync(Path.Combine(empty, "notes.txt"), "one\nthree\nfour\n");
+        await Git(empty, null, "add", ".");
+        await Commit(empty, "2026-12-08T02:00:00Z", "edit text");
+        await Git(empty, null, "mv", "notes.txt", "notes renamed.txt");
+        await Commit(empty, "2026-12-08T03:00:00Z", "rename text");
+        await Git(empty, null, "checkout", "main");
+        await Git(empty, "2026-12-08T04:00:00Z", "merge", "--no-ff", "edits", "-m", "merge edits");
+        var replayRepo = await GitRepository.OpenAsync(empty);
+        var history = await replayRepo.HistoryAsync(includeStashes: false);
+        var replay = CommitReplayStep.FromHistory(history);
+        var merge = replay.Last();
+        if (merge.Commit.Subject != "merge edits" || merge.VisibleParents.Count != 2 ||
+            !merge.VisibleParents.Select(p => replay[p].Commit.Hash).SequenceEqual(merge.Commit.Parents) ||
+            replay[merge.VisibleParents[0]].Lane == replay[merge.VisibleParents[1]].Lane ||
+            replay.Where((s, i) => s.VisibleParents.Any(p => p >= i)).Any() ||
+            CommitReplayStep.FromHistory(history.Take(1).ToArray()).Single().VisibleParents.Count != 0)
+            throw new Exception("Commit playback lost the topological order or connected the wrong parent");
+        Console.WriteLine("PASS commit playback follows real merge parents and omits edges outside the displayed history");
+        var heat = await DevelopmentActivity.ReadAsync([empty, b], day, day, zone: zone, includeLineCounts: true);
+        var stats = heat.Commits.ToDictionary(c => c.Subject);
+        if (stats.Count != 5 || stats["add text and binary"] is not { AddedLines: 2, DeletedLines: 0 } ||
+            stats["edit text"] is not { AddedLines: 2, DeletedLines: 1 } ||
+            heat.Commits.Sum(c => c.AddedLines + c.DeletedLines) != 5 || heat.Errors.Count != 0)
+            throw new Exception("Heatmap line counts lost root edits or double-counted merges, renames or binary changes");
+        Console.WriteLine("PASS heatmap commit and line totals across repositories, including root, merge, rename, binary and empty commits");
         var scanRoot = Path.Combine(scratch, "scan");
         var parent = await GitRepository.InitAsync(scanRoot);
         var nested = await GitRepository.InitAsync(Path.Combine(scanRoot, "A", "同名"));

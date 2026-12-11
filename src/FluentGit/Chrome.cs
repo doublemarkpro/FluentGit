@@ -22,6 +22,7 @@ internal static partial class Chrome
     private static readonly Dictionary<string, SolidColorBrush> Colors = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, string> DarkColors = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["#E2E6E3"]="#333936", ["#B9E5C5"]="#22543A", ["#78C992"]="#287747", ["#39935E"]="#42A264", ["#17653C"]="#7CD790",
         [Ink]="#E5F1EB", [Muted]="#B4C9BF", [Green]="#75DAB8", [Line]="#3C4F46", [Paper]="#232D28", [CanvasColor]="#1A221E", [Tint]="#254C3F",
         ["#596D66"]="#BACAC1", ["#D8E1DC"]="#3C4F46", ["#F7F9F7"]="#19241F", ["#E4F4E9"]="#1E4032", ["#FCE8E6"]="#512D30", ["#EAF0F3"]="#2C3E50",
         ["#233932"]="#E5F1EB", ["#5C7068"]="#B4C9BF", ["#156147"]="#9EE2BF", ["#913C38"]="#FFB3AF", ["#355E86"]="#ADCFFC",
