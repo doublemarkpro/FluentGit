@@ -67,7 +67,12 @@ jobs:
             "Test process exited with $taskResult"
             Get-Content "$stage\results\$phase.txt" -ErrorAction SilentlyContinue
             if ($taskResult -ne 0 -or !(Test-Path "$stage\results\$phase.pass")) {
-              Get-ChildItem "$stage\results" -Filter '*.log' | ForEach-Object { $_.Name; Get-Content $_ -Tail 30 }
+              Get-ChildItem "$stage\results" -Filter '*.log' | ForEach-Object {
+                $_.Name
+                Select-String -Path $_.FullName -Pattern 'return value 3|error 1[0-9]{3}:|error 2[0-9]{3}:|Property\(S\): INSTALLFOLDER =' -Context 6,2 |
+                  ForEach-Object { $_.Context.PreContext; $_.Line; $_.Context.PostContext }
+                Get-Content $_ -Tail 20
+              }
               throw "$phase failed"
             }
           }
