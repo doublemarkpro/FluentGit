@@ -10,6 +10,7 @@ public sealed record GraphDisplaySettings
     public bool FirstParent { get; init; }
     public bool ActiveBranchOnly { get; init; }
     public bool DetailsCollapsed { get; init; }
+    public bool VerticalHistory { get; init; }
     public bool FoldMerges { get; init; }
     public string[] FoldExceptions { get; init; } = [];
 }

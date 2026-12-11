@@ -4,7 +4,7 @@
 
 FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the graph to see exactly what changed, or switch to the working tree to stage just the lines you want in your next commit. FluentGit uses your local Git installation and shares the working tree and index with your terminal and editor.
 
-[Download 1.2.1 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.2.1/FluentGit-1.2.1-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.2.1/FluentGit-1.2.1-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[Download 1.3.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.3.0/FluentGit-1.3.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.3.0/FluentGit-1.3.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit in English and dark mode, showing the TrailNotes commit graph, a merged branch and the Python diff for the selected commit](docs/screenshots/history-en.png)
 
@@ -20,14 +20,14 @@ Choose **File → Check for updates** to read GitHub release notes and download 
 
 | What you want to do | How FluentGit helps |
 | --- | --- |
-| Review work across projects | Open **Development activity**, choose repositories on the left and set the date range on the right. Use the pencil beside a repository to change its display name and highlight color. The timeline combines commits by local date. The calendar uses the same project colors. Select a day to see its commits, then select a commit to inspect its files and diff. |
+| Review work across projects | In **Development activity**, use the folder button beside the repository list to scan a parent folder. Follow the current directory and estimated progress, then select individual repositories or add them all. Set a date range to see commits on the timeline or calendar. Use the pencil to edit a project's name and color. Select a day to see its commits, then a commit to inspect its files and diff. |
 | Trace a line of code | Search history by message, author, path or hash. Inspect the files changed in a commit, browse the syntax-highlighted file tree at that revision, or use blame to trace individual lines. |
 | Split a working tree into focused commits | See unstaged and staged files together in **Local changes**. Stage or unstage text by file, hunk or selected lines. Write a subject and an optional body, or amend the previous commit. |
-| Review two revisions | Click a base commit, then Ctrl-click a target commit. Both rows stay highlighted while the inspector lists the changes between them. Read unified or side-by-side diffs, inspect word-level edits and renames, or compare image versions. Drag the divider to give long paths or code more room. |
+| Review two revisions | Click a base commit, then Ctrl-click a target commit. Both rows stay highlighted while the inspector lists the changes. Use the layout button at the top right of history to place the inspector below or beside the list. Drag the divider to resize the panes. Read unified or side-by-side diffs, inspect word-level edits and renames, or compare image versions. To compare a file from the two commits in your configured Git difftool, right-click it in the changed-files list and choose the external diff tool. |
 | Work on multiple branches | Fetch, pull and push. Manage upstream branches, tags and stashes, or create a linked worktree for another branch. Cherry-pick, revert and interactively rebase commits. |
 | Resolve conflicts and track down regressions | Resolve each conflict by taking either side, combining both or editing the result. Bisect to find a regression, or create a recovery branch from a reflog entry. |
 | Review hosted changes locally | Browse pull or merge requests from GitHub, GitLab, Bitbucket Cloud and Azure DevOps. Open a request on the host or fetch it into a local branch for review. |
-| Organize repositories and tools | Switch repositories using top tabs or the left sidebar, and save sets of repositories as workspaces. Explore contributor activity and file sizes, manage submodules, and run Git LFS, Git-flow or custom actions. |
+| Organize repositories and tools | Open the repository hub or development activity on the left of the navigation bar. Use the repository tabs, branch indicator and sync commands on the right. Move tabs to the left sidebar from View, or save a set of repositories as a workspace. Explore contributor activity and file sizes, manage submodules, and run Git LFS, Git-flow or custom actions. |
 
 ![Development activity in dark mode with commit times, color-coded project aliases, subjects and hashes from three local repositories](docs/screenshots/activity-en.png)
 

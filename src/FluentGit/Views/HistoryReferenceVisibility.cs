@@ -33,6 +33,7 @@ public sealed partial class HistoryView
         _foldDefault = saved.FoldMerges;
         _foldOverrides.Clear();
         _foldOverrides.UnionWith(saved.FoldExceptions ?? []);
+        _verticalLayout = saved.VerticalHistory;
         ShowInspector(!saved.DetailsCollapsed);
     }
 
@@ -42,7 +43,7 @@ public sealed partial class HistoryView
         return repo.SaveGraphDisplayAsync(new GraphDisplaySettings
         {
             IncludeTags = _includeTags, IncludeStashes = _includeStashes, IncludeReflog = _includeReflog, FirstParent = _firstParent,
-            ActiveBranchOnly = _activeBranchOnly, DetailsCollapsed = _detailsCard.Visibility != Visibility.Visible,
+            ActiveBranchOnly = _activeBranchOnly, DetailsCollapsed = _detailsCard.Visibility != Visibility.Visible, VerticalHistory = _verticalLayout,
             FoldMerges = _foldDefault, FoldExceptions = _foldOverrides.Order(StringComparer.Ordinal).ToArray()
         });
     }

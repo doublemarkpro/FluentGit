@@ -264,8 +264,10 @@ public sealed partial class HistoryView
     private MenuFlyout MakeFileMenu()
     {
         var menu = new MenuFlyout();
-        if (_comparison != null && SelectedFile is { } comparedFile)
+        if (_comparison is { } comparison && _repository is { } comparedRepo && SelectedFile is { } comparedFile)
         {
+            MenuItem(menu, L.Text("使用外部差异工具…"), () =>
+                ExternalTools.DiffComparisonAsync(comparedRepo, comparison, new(comparedFile.Path, comparedFile.Status, comparedFile.OriginalPath)));
             MenuItem(menu, L.Text("复制文件路径"), () => { Copy(comparedFile.Path); return Task.CompletedTask; });
             if (_patch is { Length: > 0 } comparedPatch)
                 MenuItem(menu, L.Text("复制差异"), () => { Copy(comparedPatch); return Task.CompletedTask; });

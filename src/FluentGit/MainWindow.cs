@@ -14,11 +14,17 @@ namespace FluentGit;
 internal sealed partial class MainWindow : Window
 {
     private readonly Grid frame = new() { Background = Brush(CanvasColor) };
-    private readonly Grid tabs = new() { ColumnSpacing = 8, Padding = new(14, 3, 14, 6) };
+    private readonly Grid navigation = new() { MinHeight = 42, BorderBrush = Brush(Line), BorderThickness = new(0, 1, 0, 1) };
+    private readonly Grid destinations = new() { Padding = new(6, 2, 6, 2), ColumnSpacing = 2,
+        BorderBrush = Brush(Line), BorderThickness = new(0, 0, 1, 0) };
+    private readonly ColumnDefinition brandColumn = new(), destinationColumn = new();
+    private readonly Grid tabs = new() { ColumnSpacing = 2 };
+    private readonly Border branchHost = new() { BorderBrush = Brush(Line), BorderThickness = new(1, 0, 0, 0),
+        Padding = new(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border commandHost = new();
     private readonly StackPanel tabList = Row(5);
     private readonly ScrollViewer tabScroll = new();
     private readonly Button openTab;
-    private readonly Button tabPosition;
     private readonly Grid workspaceHost = new(), zoomHost = new();
     private readonly Grid pages = new();
     private FrameworkElement? homePage;
@@ -34,7 +40,7 @@ internal sealed partial class MainWindow : Window
     private readonly ProgressBar progress = new() { Height = 2, Visibility = Visibility.Collapsed };
     private readonly DispatcherTimer progressDelay = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private int pendingOperations;
-    private readonly InfoBar message = new() { IsOpen = false, IsClosable = true, Margin = new(10, 2, 10, 4) };
+    private readonly InfoBar message = new() { IsOpen = false, IsClosable = true, Margin = new(10, 0, 10, 0) };
     private readonly Button cancelNetwork = new() { Visibility = Visibility.Collapsed, Padding = new(8, 1, 8, 1), FontSize = 12 };
     private readonly List<(string Label, CancellationTokenSource Source)> networkRequests = [];
     private RepositoryPage? current;
@@ -57,15 +63,14 @@ internal sealed partial class MainWindow : Window
         ApplicationIcon.Attach(this);
         for (int i = 0; i < 6; i++) frame.RowDefinitions.Add(i == 4 ? StarRow() : AutoRow());
         frame.RowDefinitions[2].Height = new GridLength(2);
-        var titleRow = new Grid { Height = 43, Padding = new(18, 0, 0, 0), Background = Brush(CanvasColor) };
-        titleRow.ColumnDefinitions.Add(AutoCol()); titleRow.ColumnDefinitions.Add(AutoCol()); titleRow.ColumnDefinitions.Add(StarCol());
+        var titleRow = new Grid { MinHeight = 42, Background = Brush(CanvasColor) };
+        titleRow.ColumnDefinitions.Add(brandColumn); titleRow.ColumnDefinitions.Add(AutoCol()); titleRow.ColumnDefinitions.Add(StarCol());
         var brand = Row(9);
-        tabPosition = IconButton(L.Text("切换仓库标签位置"), "\uE8A1", (_, _) => SetTabPosition(!Settings.VerticalTabs));
-        brand.Children.Add(tabPosition);
+        brand.Margin = new(16, 0, 0, 0);
         brand.Children.Add(BrandMark(23));
         brand.Children.Add(Label("FluentGit", 16, Ink, true));
         titleRow.Children.Add(brand);
-        menuBar.Margin = new(14, 0, 0, 0); Place(titleRow, menuBar, column: 1);
+        Place(titleRow, menuBar, column: 1);
         var dragArea = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) }; Place(titleRow, dragArea, column: 2);
         Place(frame, titleRow);
         if (AppWindowTitleBar.IsCustomizationSupported())
@@ -76,11 +81,20 @@ internal sealed partial class MainWindow : Window
             AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
             AppWindow.TitleBar.ButtonForegroundColor = Color(Ink);
         }
+        navigation.ColumnDefinitions.Add(destinationColumn);
+        navigation.ColumnDefinitions.Add(AutoCol());
+        navigation.ColumnDefinitions.Add(AutoCol());
+        navigation.ColumnDefinitions.Add(StarCol());
+        destinations.ColumnDefinitions.Add(StarCol()); destinations.ColumnDefinitions.Add(StarCol());
+        Place(navigation, destinations);
+        Place(navigation, branchHost, column: 2); Place(navigation, commandHost, column: 3);
+        Place(frame, navigation, 1);
+        navigation.SizeChanged += (_, _) => SizeNavigation();
         tabs.ColumnDefinitions.Add(StarCol());
         tabs.ColumnDefinitions.Add(AutoCol());
         tabScroll.Content = tabList;
         Place(tabs, tabScroll);
-        openTab = IconButton(L.Text("打开仓库 (Ctrl+O)"), "\uE8E5", async (_, _) => await OpenFolderAsync());
+        openTab = IconButton(L.Text("打开仓库 (Ctrl+O)"), "\uE710", async (_, _) => await OpenFolderAsync());
         Place(tabs, openTab, column: 1);
         Place(frame, progress, 2);
         progressDelay.Tick += (_, _) =>
@@ -117,7 +131,8 @@ internal sealed partial class MainWindow : Window
             {
                 foreach (var path in restoredTabs.Where(Directory.Exists)) await OpenAsync(path);
                 var selected = activeTab >= 0 && activeTab < restoredTabs.Length ? restoredTabs[activeTab] : null;
-                if (sessions.Find(s => string.Equals(s.Repository.Root, selected, StringComparison.OrdinalIgnoreCase)) is {} tab)
+                var root = Directory.Exists(selected) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(selected)) : null;
+                if (sessions.Find(s => string.Equals(s.Repository.Root, root, StringComparison.OrdinalIgnoreCase)) is {} tab)
                     await ActivateAsync(tab);
                 else ShowHome();
             }
@@ -173,15 +188,26 @@ internal sealed partial class MainWindow : Window
     private void DrawTabs()
     {
         tabList.Children.Clear();
-        void AddTab(string name, string glyph, bool selected, Action choose, RepositoryPage? session = null)
+        destinations.Children.Clear();
+        branchHost.Child = current?.BranchIndicator;
+        commandHost.Child = current?.Toolbar;
+        branchHost.Visibility = commandHost.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
+        SizeNavigation();
+        void AddTab(string name, string glyph, bool selected, Action choose, RepositoryPage? session = null, string? shortName = null)
         {
-            var group = new Grid();
+            var group = new Grid { MinHeight = 32 };
             group.ColumnDefinitions.Add(StarCol()); group.ColumnDefinitions.Add(AutoCol());
-            var content = new Grid { ColumnSpacing = 7 };
+            var content = new Grid { ColumnSpacing = 7, VerticalAlignment = VerticalAlignment.Center };
             content.ColumnDefinitions.Add(AutoCol()); content.ColumnDefinitions.Add(StarCol());
-            Place(content, Icon(glyph, 15, selected ? Green : Muted));
-            Place(content, Label(name, 13, selected ? Green : Ink, selected), column: 1);
+            var icon = Icon(glyph, 15, selected ? Green : Muted);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            Place(content, icon);
+            var label = Label(name, 13, selected ? Green : Ink, selected);
+            label.TextLineBounds = TextLineBounds.Tight;
+            label.Margin = new(0, 0, 0, 2);
+            Place(content, label, column: 1);
             var button = new Button { Content = content, Padding = new(9, 5, 9, 5), HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
             Chrome.Name(button, name);
             button.Click += (_, _) => choose();
@@ -195,12 +221,36 @@ internal sealed partial class MainWindow : Window
             group.Children.Add(button);
             if (session is not null)
                 Place(group, IconButton(L.Text("关闭 ") + name, "\uE711", (_, _) => { if (!session.IsWorking) Close(session); }), column: 1);
-            tabList.Children.Add(new Border { Child = group, Background = Brush(selected ? Tint : CanvasColor),
-                CornerRadius = new(6), BorderBrush = Brush(selected ? Line : CanvasColor), BorderThickness = new(1) });
+            var tab = new Border { Child = group, Background = Brush(selected ? Tint : CanvasColor),
+                VerticalAlignment = VerticalAlignment.Center, CornerRadius = new(6),
+                BorderBrush = Brush(selected ? Line : CanvasColor), BorderThickness = new(1) };
+            if (session is null)
+            {
+                ToolTipService.SetToolTip(button, name);
+                button.Padding = new(4);
+                button.HorizontalContentAlignment = HorizontalAlignment.Center;
+                Place(destinations, tab, column: destinations.Children.Count);
+                // Preserve both shortcuts when the sidebar is narrow or interface text is large.
+                group.SizeChanged += (_, e) =>
+                {
+                    label.Visibility = Visibility.Visible;
+                    label.Text = name;
+                    label.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (e.NewSize.Width >= label.DesiredSize.Width + 32) return;
+                    label.Text = shortName ?? name;
+                    label.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (e.NewSize.Width < label.DesiredSize.Width + 32) label.Visibility = Visibility.Collapsed;
+                };
+            }
+            else
+            {
+                tabList.Children.Add(tab);
+                if (selected) tab.Loaded += (_, _) => tab.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            }
         }
         bool activitySelected = activityPage?.Visibility == Visibility.Visible;
-        AddTab(L.Text("仓库中心"), "\uE80F", current is null && !activitySelected, ShowHome);
-        AddTab(L.Text("开发活动"), "\uE787", activitySelected, () => _ = ShowDevelopmentActivityAsync());
+        AddTab(L.Text("仓库中心"), "\uE80F", current is null && !activitySelected, ShowHome, shortName: L.Text("首页"));
+        AddTab(L.Text("开发活动"), "\uE787", activitySelected, () => _ = ShowDevelopmentActivityAsync(), shortName: L.Text("活动"));
         foreach (var session in sessions)
             AddTab(TabName(session), "\uE8B7", current == session, () => _ = ActivateAsync(session), session);
         UpdateMenus();

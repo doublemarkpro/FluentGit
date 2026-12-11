@@ -116,23 +116,36 @@ internal static class HistoryVisuals
     internal static DataTemplate HistoryTemplate()
     {
         var paths = string.Join("", BranchColors.Select((color, i) =>
-            $"<Path Stroke='{{Binding Branch{i}}}' StrokeThickness='1.8' Data='{{Binding Line{i}}}'/>"));
+            $"<Path Width='{{Binding GraphWidth}}' Height='36' Stretch='None' Stroke='{{Binding Branch{i}}}' StrokeThickness='1.8' Data='{{Binding Line{i}}}'/>"));
         return Template("""
-          <Grid Height="36" Padding="10,0" ColumnSpacing="8">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Canvas Width="{Binding GraphWidth}" Height="36">
+          <Grid MinHeight="36" Padding="10,0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Viewbox Width="{Binding GraphWidth}" Stretch="Fill">
+              <Canvas Width="{Binding GraphWidth}" Height="36">
           """ + paths + """
-              <Ellipse Canvas.Left="{Binding NodeLeft}" Canvas.Top="14" Width="8" Height="8" Stroke="{ThemeResource SolidBackgroundFillColorBaseBrush}" StrokeThickness="1" Fill="{Binding NodeBrush}"/>
-            </Canvas>
-            <Grid Grid.Column="1" ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="5,1" MaxWidth="135" VerticalAlignment="Center" Visibility="{Binding ReferenceVisibility}">
-                <TextBlock Text="{Binding Reference}" ui:UiText.BaseSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
-              </Border>
-              <TextBlock Grid.Column="1" Text="{Binding Subject}" ui:UiText.BaseSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <Ellipse Canvas.Left="{Binding NodeLeft}" Canvas.Top="14" Width="8" Height="8" Stroke="{ThemeResource SolidBackgroundFillColorBaseBrush}" StrokeThickness="1" Fill="{Binding NodeBrush}"/>
+              </Canvas>
+            </Viewbox>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Visibility="{Binding CompactVisibility}">
+              <TextBlock Text="{Binding Subject}" ui:UiText.BaseSize="13" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Subject}"/>
+              <Grid ColumnSpacing="5">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Reference}" MaxWidth="92" Visibility="{Binding ReferenceVisibility}" ui:UiText.BaseSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="1" Text="{Binding Metadata}" ui:UiText.BaseSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+              </Grid>
+            </StackPanel>
+            <Grid Grid.Column="1" ColumnSpacing="8" Visibility="{Binding TableVisibility}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Grid ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="5,1" MaxWidth="135" VerticalAlignment="Center" Visibility="{Binding ReferenceVisibility}">
+                  <TextBlock Text="{Binding Reference}" ui:UiText.BaseSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                </Border>
+                <TextBlock Grid.Column="1" Text="{Binding Subject}" ui:UiText.BaseSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </Grid>
+              <TextBlock Grid.Column="1" ui:UiText.ColumnWidth="88" Text="{Binding Author}" Visibility="{Binding AuthorVisibility}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Grid.Column="2" ui:UiText.ColumnWidth="76" Text="{Binding Hash}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+              <TextBlock Grid.Column="3" ui:UiText.ColumnWidth="40" Text="{Binding Date}" Visibility="{Binding DateVisibility}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </Grid>
-            <TextBlock Grid.Column="2" ui:UiText.ColumnWidth="88" Text="{Binding Author}" Visibility="{Binding AuthorVisibility}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Grid.Column="3" ui:UiText.ColumnWidth="76" Text="{Binding Hash}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-            <TextBlock Grid.Column="4" ui:UiText.ColumnWidth="40" Text="{Binding Date}" Visibility="{Binding DateVisibility}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
           </Grid>
           """);
     }

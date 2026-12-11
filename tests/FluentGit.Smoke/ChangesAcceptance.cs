@@ -103,8 +103,26 @@ internal static class ChangesAcceptance
         Check(Saw("base\n", "working\n"), "external revision diff scopes the selected parent and file");
         await repo.CreateBranchAsync("incoming", first, checkout: true);
         await File.WriteAllTextAsync(disk, "incoming\n");
-        await File.WriteAllTextAsync(Path.Combine(repo.Root, peer), "incoming\n");
+        await File.WriteAllTextAsync(Path.Combine(repo.Root, peer), "incoming peer\n");
         await repo.StageAsync([file, peer]); await repo.CommitAsync("incoming");
+        var comparison = await repo.CompareAsync(branch, "incoming");
+        await repo.ExternalComparisonDiffAsync(comparison, comparison.Files.Single(f => f.Path == file));
+        Check(Saw("working\n", "incoming\n"), "external comparison uses the selected endpoints on divergent branches");
+
+        await repo.CreateBranchAsync("review-files", "HEAD", checkout: true);
+        const string renamed = "改名 [1].txt", added = "新文件.txt";
+        File.Move(disk, Path.Combine(repo.Root, renamed));
+        File.Delete(Path.Combine(repo.Root, peer));
+        await File.WriteAllTextAsync(Path.Combine(repo.Root, added), "added\n");
+        await repo.StageAsync([file, renamed, peer, added]);
+        await repo.CommitAsync("rename, add and delete");
+        comparison = await repo.CompareAsync("HEAD", "incoming");
+        await repo.ExternalComparisonDiffAsync(comparison, comparison.Files.Single(f => f.OriginalPath == renamed));
+        Check(Saw("incoming\n", "incoming\n"), "external comparison follows the original and new path of a rename");
+        await repo.ExternalComparisonDiffAsync(comparison, comparison.Files.Single(f => f.Path == added));
+        Check(Saw("added\n", ""), "external comparison uses an empty right side for deletion");
+        await repo.ExternalComparisonDiffAsync(comparison, comparison.Files.Single(f => f.Path == peer));
+        Check(Saw("", "incoming peer\n"), "external comparison uses an empty left side for addition");
         await repo.CheckoutAsync(branch);
         try { await repo.MergeAsync("incoming"); throw new Exception("expected conflict"); } catch (GitException) { }
         await repo.ExternalMergeAsync(file);

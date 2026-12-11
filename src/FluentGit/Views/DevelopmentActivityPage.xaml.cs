@@ -60,6 +60,7 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         Chrome.Name(StartPicker, StartLabel.Text); Chrome.Name(EndPicker, EndLabel.Text);
         StartPicker.Language = EndPicker.Language = Culture.Name;
         ConfigureButton(AddButton, "添加仓库"); ConfigureButton(RefreshButton, "刷新");
+        ConfigureButton(ScanButton, "扫描目录，批量添加仓库");
         ConfigureButton(Previous, "上个月"); ConfigureButton(Next, "下个月");
         StartPicker.Date = DateTime.Today.AddDays(-6); EndPicker.Date = DateTime.Today;
         month = FirstOfMonth(selectedDay);
@@ -138,6 +139,7 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     {
         Visibility = Visibility.Collapsed;
         reading?.Cancel();
+        scanning?.Cancel();
     }
 
     private string ProjectName(string path) => Projects.TryGetValue(path, out var item) && item.Alias.Length > 0
@@ -238,9 +240,17 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     {
         if (await window.PickFolderAsync() is not string path) return;
         var repo = await GitRepository.OpenAsync(path);
-        Projects[repo.Root] = Projects.TryGetValue(repo.Root, out var old) ? old with { Selected = true } : new("", true, Projects.Count);
-        window.Settings.Save(); DrawChoices(); await ReloadAsync();
+        await AddProjectsAsync([repo.Root]);
     });
+
+    private async Task AddProjectsAsync(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+            Projects[path] = Projects.TryGetValue(path, out var old) ? old with { Selected = true } : new("", true, Projects.Count);
+        window.Settings.Save();
+        DrawChoices();
+        await ReloadAsync();
+    }
 
     private async void RefreshClicked(object sender, RoutedEventArgs args) => await ReloadAsync();
     private void SelectTimeline(object sender, RoutedEventArgs args) { calendar = false; Render(); }

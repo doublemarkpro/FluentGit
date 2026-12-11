@@ -19,7 +19,7 @@ internal sealed partial class RepositoryPage : Grid
     private readonly RepositoryBrowser browser;
     private readonly HashSet<string> folded = [];
     private readonly HashSet<string> pinned = [];
-    private readonly TextBox refFilter = new() { PlaceholderText = L.Text("筛选分支、标签、储藏"), Margin = new(8, 8, 8, 2), MinWidth = 0 };
+    private readonly TextBox refFilter = new() { PlaceholderText = L.Text("筛选引用"), MinWidth = 0 };
     private IReadOnlyList<GitWorktree> worktrees = [];
     private IReadOnlyList<SubmoduleLink> submodules = [];
     private string? superproject;
@@ -31,6 +31,10 @@ internal sealed partial class RepositoryPage : Grid
     private int refreshId;
     private bool boundChanges, navVisible = true;
     private double sidebarWidth = 219;
+    internal double SidebarWidth => sidebarWidth;
+    internal Grid BranchIndicator { get; } = new() { ColumnSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
+    internal CommandBar Toolbar { get; } = new() { Background = Brush(CanvasColor),
+        DefaultLabelPosition = CommandBarDefaultLabelPosition.Right, IsDynamicOverflowEnabled = true };
     private RepositorySnapshot? snapshot;
     private readonly RepositoryChangeMonitor monitor;
     private RepositoryVersion lastRead;
@@ -47,12 +51,9 @@ internal sealed partial class RepositoryPage : Grid
         folded.UnionWith(window.Settings.Collapsed.GetValueOrDefault(repo.Root) ?? []);
         pinned.UnionWith(window.Settings.PinnedRefs.GetValueOrDefault(repo.Root) ?? []);
         browser = new(window, repo, (hash) => NavigateAsync("history", hash), PathHistoryAsync, MutateAsync);
-        RowDefinitions.Add(AutoRow()); RowDefinitions.Add(StarRow());
         Background = Brush(Paper);
-        var top = new Grid { Background = Brush(Paper), BorderBrush = Brush(Line), BorderThickness = new(0, 1, 0, 1), Padding = new(10, 2, 8, 2) };
-        top.ColumnDefinitions.Add(AutoCol()); top.ColumnDefinitions.Add(StarCol());
-        var identifier = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        identifier.ColumnDefinitions.Add(AutoCol()); identifier.ColumnDefinitions.Add(AutoCol());
+        BranchIndicator.ColumnDefinitions.Add(AutoCol()); BranchIndicator.ColumnDefinitions.Add(StarCol());
+        Place(BranchIndicator, Icon(BranchGlyph, 16, Green)); Place(BranchIndicator, head, column: 1);
         var arrow = new Microsoft.UI.Xaml.Shapes.Polyline { Points = [new(2, 1), new(5, 4), new(2, 7)],
             Stroke = Brush(Muted), StrokeThickness = 1.4, Width = 8, Height = 8,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, CenterPoint = new(4, 4, 0) };
@@ -68,40 +69,43 @@ internal sealed partial class RepositoryPage : Grid
         // The outlined pane already conveys the state. Keep the checked surface neutral in both themes.
         toggle.Style = (Style)Application.Current.Resources["SidebarToggleStyle"];
         head.TextLineBounds = TextLineBounds.Tight;
-        Place(identifier, toggle); Place(identifier, head, column: 1);
-        Place(top, identifier);
-        var bar = new CommandBar { Background = Brush(Paper), DefaultLabelPosition = CommandBarDefaultLabelPosition.Right, IsDynamicOverflowEnabled = true };
-        void Command(AppBarButton button, string title, string glyph, Func<Task> action)
+        Toolbar.Resources["AppBarThemeCompactHeight"] = 40d;
+        void Command(AppBarButton button, string title, string glyph, Func<Task> action, bool primary = false)
         {
-            button.Label = title; button.Icon = Icon(glyph); button.Click += async (_, _) => await action(); bar.PrimaryCommands.Add(button);
+            button.Label = title; button.Icon = Icon(glyph); button.Click += async (_, _) => await action();
+            (primary ? Toolbar.PrimaryCommands : Toolbar.SecondaryCommands).Add(button);
         }
-        Command(fetch, L.Text("获取"), "\uE895", FetchSelectedAsync);
-        Command(pull, L.Text("拉取"), "\uE896", () => SyncAsync(false));
-        Command(push, L.Text("推送"), "\uE898", () => SyncAsync(true));
-        bar.PrimaryCommands.Add(new AppBarSeparator());
+        Command(fetch, L.Text("获取"), "\uE895", FetchSelectedAsync, true);
+        Command(pull, L.Text("拉取"), "\uE896", () => SyncAsync(false), true);
+        Command(push, L.Text("推送"), "\uE898", () => SyncAsync(true), true);
         Command(branch, L.Text("新建分支"), BranchGlyph, NewBranchAsync);
         Command(stash, L.Text("储藏"), "\uE7B8", StashAsync);
         Command(new(), L.Text("刷新"), "\uE72C", RefreshSafelyAsync);
-        ExtraCommands(bar);
-        Place(top, bar, column: 1); Place(this, top);
+        Toolbar.SecondaryCommands.Add(new AppBarSeparator());
+        ExtraCommands(Toolbar);
         var workspace = new Grid(); workspace.ColumnDefinitions.Add(navColumn); workspace.ColumnDefinitions.Add(StarCol());
         var side = new Grid(); side.RowDefinitions.Add(AutoRow()); side.RowDefinitions.Add(StarRow());
         Chrome.Name(refFilter,L.Text("筛选引用")); refFilter.TextChanged += (_, _) => BuildSidebar();
-        Place(side, refFilter); Place(side, new ScrollViewer { Content = links, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },1);
+        var filterRow = new Grid { ColumnSpacing = 4, Margin = new(5, 6, 8, 2) };
+        filterRow.ColumnDefinitions.Add(AutoCol()); filterRow.ColumnDefinitions.Add(StarCol());
+        Place(filterRow, toggle); Place(filterRow, refFilter, column: 1); Place(side, filterRow);
+        var refs = new ScrollViewer { Content = links, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Place(side, refs, 1);
         var sidebar = new Border { Background = Brush(CanvasColor), BorderBrush = Brush(Line), BorderThickness = new(0, 0, 1, 0), Child=side };
-        Place(workspace, sidebar); Place(workspace, panel, column: 1); Place(this, workspace, 1);
+        Place(workspace, sidebar); Place(workspace, panel, column: 1); Place(this, workspace);
         var divider = new PaneDivider(workspace, true, L.Text("调整仓库侧栏宽度"), () => navColumn.ActualWidth, width =>
         {
             if (!navVisible) return;
             sidebarWidth = Math.Clamp(width, 144, Math.Max(144, Math.Min(460, workspace.ActualWidth - 320)));
             navColumn.Width = new(sidebarWidth);
+            window.SizeNavigation();
         });
         Place(workspace, divider);
         void UpdateSidebar()
         {
             navVisible = toggle.IsChecked == true;
-            sidebar.Visibility = divider.Visibility = navVisible ? Visibility.Visible : Visibility.Collapsed;
-            navColumn.Width = new(navVisible ? sidebarWidth : 0);
+            refFilter.Visibility = refs.Visibility = divider.Visibility = navVisible ? Visibility.Visible : Visibility.Collapsed;
+            navColumn.Width = new(navVisible ? sidebarWidth : 46);
             arrow.Rotation = navVisible ? 180 : 0;
             string action = navVisible ? L.Text("隐藏仓库侧栏") : L.Text("显示仓库侧栏");
             Chrome.Name(toggle, action);

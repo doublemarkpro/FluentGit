@@ -18,10 +18,7 @@ public sealed partial class HistoryView : UserControl
     private bool _searchDiff, _foldDefault;
     private readonly HashSet<string> _foldOverrides = new(StringComparer.Ordinal);
     private readonly Button _historyTools = Icon("\uE712", L.Text("历史导航与操作"));
-    private readonly RowDefinition _detailsRow = new() { Height = new GridLength(1, GridUnitType.Star) };
     private readonly Border _detailsCard;
-    private readonly PaneDivider _divider;
-    private double _detailWeight = 1;
     private CancellationToken _outerToken;
     private CancellationTokenSource? _query, _detailRead, _fileRead;
     private readonly List<GitCommit> _matches = [];
@@ -48,9 +45,8 @@ public sealed partial class HistoryView : UserControl
     public HistoryView()
     {
         var page = new Grid { Padding = Chrome.WorkspacePadding, RowSpacing = Chrome.WorkspaceRowSpacing };
-        Rows(page, Auto, Star(1.05));
-        page.RowDefinitions.Add(_detailsRow);
-        var heading = Grid(Auto, Star(), Auto, Auto);
+        Rows(page, Auto, Star());
+        var heading = Grid(Auto, Star(), Auto, Auto, Auto);
         UiText.BindHeaderHeight(heading);
         _back.Visibility = Visibility.Collapsed;
         _back.Click += async (_, _) => { _fileScope = _fileRevision = _jumpLabel = null; _directoryScope = false; await QueryAsync(reset: true); };
@@ -60,11 +56,13 @@ public sealed partial class HistoryView : UserControl
         Put(titles, _title); Put(titles, _scope, col: 1);
         Put(heading, titles, col: 1);
         _search.VerticalAlignment = VerticalAlignment.Center;
+        _search.Margin = new Thickness(0, 0, 8, 0);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_search, L.Text("搜索提交"));
         _search.TextChanged += async (_, _) => { if (!_ignoreSearch) await QueryAsync(reset: true, debounce: true); };
         Put(heading, _search, col: 2);
         _historyTools.Click += (_, _) => NavigationMenu().ShowAt(_historyTools);
-        Put(heading, _historyTools, col: 3);
+        Put(heading, _orientationButton, col: 3);
+        Put(heading, _historyTools, col: 4);
         Put(page, heading);
 
         var panel = new Grid();
@@ -77,12 +75,11 @@ public sealed partial class HistoryView : UserControl
         ToolTipService.SetToolTip(_graphColumn, L.Text("提交拓扑：圆点表示提交，连线表示父子关系。"));
         UiText.SetColumnWidth(_authorColumn, 88);
         UiText.SetColumnWidth(_dateColumn, 40);
-        var hashColumn = Text(L.Text("哈希"), 11, true, Muted);
-        UiText.SetColumnWidth(hashColumn, 76);
+        UiText.SetColumnWidth(_hashColumn, 76);
         Put(columns, _graphColumn);
         Put(columns, Text(L.Text("提交说明"), 11, true, Muted), col: 1);
         Put(columns, _authorColumn, col: 2);
-        Put(columns, hashColumn, col: 3);
+        Put(columns, _hashColumn, col: 3);
         Put(columns, _dateColumn, col: 4);
         var header = new Border { Background = HistoryVisuals.Canvas, BorderBrush = Stroke, BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(12, 7, 12, 7), Child = columns };
@@ -127,35 +124,33 @@ public sealed partial class HistoryView : UserControl
         _more.Click += async (_, _) => await QueryAsync(reset: false);
         Put(footer, _more, col: 1);
         Put(panel, new Border { Child = footer, BorderBrush = Stroke, BorderThickness = new Thickness(0, 1, 0, 0), MinHeight = 28 }, row: 2);
-        Put(page, Card(panel), row: 1);
+        _historyCard = Card(panel);
         _detailsCard = BuildInspector();
-        Put(page, _detailsCard, row: 2);
-        var commitsRow = page.RowDefinitions[1];
-        _divider = new PaneDivider(page, false, L.Text("调整历史与详情高度"), () => commitsRow.ActualHeight, height =>
+        Rows(_panes, Star(), Auto, Star());
+        Put(_panes, _historyCard);
+        Put(_panes, _detailsCard, row: 2);
+        _horizontalDivider = new PaneDivider(_panes, false, L.Text("调整历史与详情高度"),
+            () => _historyCard.ActualHeight, size => ResizeHistory(size, false));
+        _verticalDivider = new PaneDivider(_panes, true, L.Text("调整历史与详情宽度"),
+            () => _historyCard.ActualWidth, size => ResizeHistory(size, true));
+        Put(_panes, _horizontalDivider, row: 1);
+        Put(_panes, _verticalDivider, col: 1);
+        Put(page, _panes, row: 1);
+        _orientationButton.Click += async (_, _) =>
         {
-            double total = commitsRow.ActualHeight + _detailsRow.ActualHeight;
-            if (total < 160 || _detailsCard.Visibility != Visibility.Visible) return;
-            double top = Math.Clamp(height, 80, total - 80);
-            _detailWeight = (total - top) / top * 1.05;
-            _detailsRow.Height = new(_detailWeight, GridUnitType.Star);
-        });
-        Put(page, _divider, row: 1);
+            _verticalLayout = !_verticalLayout;
+            ApplyPaneLayout();
+            await GuardAsync(SaveGraphDisplayAsync);
+        };
+        ApplyPaneLayout();
         Content = page;
 
         SizeChanged += (_, e) =>
         {
             if (e.NewSize.Width <= 0) return;
             _search.Width = e.NewSize.Width < 400 ? 108 : e.NewSize.Width < 600 ? 160 : 230;
-            var author = e.NewSize.Width > 630;
-            var date = e.NewSize.Width > 470;
-            if (_showAuthor == author && _showDate == date) return;
-            _showAuthor = author;
-            _showDate = date;
-            _authorColumn.Visibility = author ? Visibility.Visible : Visibility.Collapsed;
-            _dateColumn.Visibility = date ? Visibility.Visible : Visibility.Collapsed;
-            if (_history.ItemsSource is IEnumerable<HistoryGraphRow> rows)
-                foreach (var row in rows) row.SetColumns(_authorColumn.Visibility, _dateColumn.Visibility);
         };
+        _historyCard.SizeChanged += (_, _) => UpdateHistoryColumns();
     }
 
     public event EventHandler? RepositoryChanged;
@@ -275,7 +270,7 @@ public sealed partial class HistoryView : UserControl
         foreach (var row in rows)
         {
             row.GraphWidth = width;
-            row.SetColumns(_authorColumn.Visibility, _dateColumn.Visibility);
+            row.SetColumns(_authorColumn.Visibility, _dateColumn.Visibility, _verticalLayout);
         }
         var byHash = rows.ToLookup(row => row.Commit.Hash);
         _restoringSelection = true;

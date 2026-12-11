@@ -205,7 +205,7 @@ internal static class HistoryAcceptance
         await repo.SetGraphVisibilityAsync(new Dictionary<string, bool> { [group] = true, [tag] = true, [local] = true, ["refs/heads/main"] = true });
         Check((await Graph()).Any(c => c.Hash == feature) && (await repo.HiddenGraphRefsAsync()).Count == 0, "restore graph visibility");
         var display = new GraphDisplaySettings { IncludeTags = false, IncludeStashes = false, IncludeReflog = true, FirstParent = true,
-            DetailsCollapsed = true, FoldMerges = true, FoldExceptions = [common] };
+            DetailsCollapsed = true, VerticalHistory = true, FoldMerges = true, FoldExceptions = [common] };
         await repo.SaveGraphDisplayAsync(display);
         await repo.SetGraphVisibilityAsync(new Dictionary<string, bool> { [local] = false, [tag] = false });
         var linkedPath = Path.Combine(scratch, "ref-visibility-linked");
@@ -215,7 +215,7 @@ internal static class HistoryAcceptance
             "worktrees have independent graph defaults");
         await repo.CopyGraphDisplayToAsync(linked);
         var copied = await linked.ReadGraphDisplayAsync();
-        Check(!copied.IncludeTags && !copied.IncludeStashes && copied.IncludeReflog && copied.FirstParent && copied.DetailsCollapsed &&
+        Check(!copied.IncludeTags && !copied.IncludeStashes && copied.IncludeReflog && copied.FirstParent && copied.DetailsCollapsed && copied.VerticalHistory &&
             copied.FoldMerges && copied.FoldExceptions.SequenceEqual([common]) && (await linked.HiddenGraphRefsAsync()).SetEquals([local, tag]),
             "new worktree inherits visibility, folds and graph display settings");
         await linked.SetGraphVisibilityAsync(new Dictionary<string, bool> { [local] = true });

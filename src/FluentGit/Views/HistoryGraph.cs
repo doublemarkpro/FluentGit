@@ -90,6 +90,7 @@ public sealed class HistoryGraphRow : System.ComponentModel.INotifyPropertyChang
     public string Author => Commit.Author;
     public string Hash => Commit.ShortHash;
     public string Date => Commit.Date.ToLocalTime().ToString("MM-dd");
+    public string Metadata => $"{Hash}  ·  {Author}  ·  {Date}";
     public string Reference { get; }
     public Visibility ReferenceVisibility => Reference.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public double NodeLeft { get; }
@@ -98,8 +99,17 @@ public sealed class HistoryGraphRow : System.ComponentModel.INotifyPropertyChang
     public Visibility AuthorVisibility { get; private set; }
     public Visibility DateVisibility { get; private set; }
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-    internal void SetColumns(Visibility author, Visibility date)
+    public Visibility CompactVisibility { get; private set; } = Visibility.Collapsed;
+    public Visibility TableVisibility => CompactVisibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    internal void SetColumns(Visibility author, Visibility date, bool compact)
     {
+        var mode = compact ? Visibility.Visible : Visibility.Collapsed;
+        if (mode != CompactVisibility)
+        {
+            CompactVisibility = mode;
+            PropertyChanged?.Invoke(this, new(nameof(CompactVisibility)));
+            PropertyChanged?.Invoke(this, new(nameof(TableVisibility)));
+        }
         if (AuthorVisibility != author) { AuthorVisibility = author; PropertyChanged?.Invoke(this, new(nameof(AuthorVisibility))); }
         if (DateVisibility != date) { DateVisibility = date; PropertyChanged?.Invoke(this, new(nameof(DateVisibility))); }
     }

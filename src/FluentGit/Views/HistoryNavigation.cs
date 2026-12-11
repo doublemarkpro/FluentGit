@@ -77,8 +77,7 @@ public sealed partial class HistoryView
     private void ShowInspector(bool show)
     {
         _detailsCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        _detailsRow.Height = show ? Star(_detailWeight) : new GridLength(0);
-        _divider.Visibility = _detailsCard.Visibility;
+        ApplyPaneLayout();
     }
 
     public async Task LoadPathAsync(GitRepository repository, string revision, string path, bool directory, CancellationToken cancellationToken = default)

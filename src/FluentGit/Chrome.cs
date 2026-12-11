@@ -31,11 +31,13 @@ internal static partial class Chrome
         ["#397DB6"]="#84BFF0", ["#B57039"]="#E5AF78", ["#AD587F"]="#E39CC1", ["#417C80"]="#8BD3D3"
     };
     internal static bool IsDark { get; private set; }
+    internal static event Action? PaletteChanged;
     internal static void ApplyColors(bool enabled, Color accent)
     {
         IsDark = enabled;
         SetAccent(accent);
         foreach (var (key, brush) in Colors) brush.Color = ResolveColor(key);
+        PaletteChanged?.Invoke();
         _ = ApplicationIcon.ApplyAsync(accent, onAccent.Color);
     }
     internal static SolidColorBrush Brush(string hex)

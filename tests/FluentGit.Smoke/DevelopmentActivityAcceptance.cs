@@ -34,7 +34,34 @@ internal static class DevelopmentActivityAcceptance
         if (none.Commits.Count != 0 || none.Errors.Count != 0) throw new Exception("Empty repository treated as a failure");
         try { await DevelopmentActivity.ReadAsync([a], day, day, new CancellationToken(true)); throw new Exception("Activity read ignored cancellation"); }
         catch (OperationCanceledException) { }
+        var scanRoot = Path.Combine(scratch, "scan");
+        var parent = await GitRepository.InitAsync(scanRoot);
+        var nested = await GitRepository.InitAsync(Path.Combine(scanRoot, "A", "同名"));
+        var linked = Path.Combine(scanRoot, "B", "同名");
+        Directory.CreateDirectory(Path.GetDirectoryName(linked)!);
+        await Git(a, null, "worktree", "add", "--detach", linked, "HEAD");
+        var bare = Path.Combine(scanRoot, ".hidden", "archive");
+        await Git(parent.Root, null, "init", "--bare", bare);
+        var invalid = Directory.CreateDirectory(Path.Combine(scanRoot, "broken")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(invalid, ".git"), "gitdir: missing");
+        var reports = new List<RepositoryScanProgress>();
+        var scan = await RepositoryDiscovery.ScanAsync(scanRoot, progress: new ScanObserver(reports.Add));
+        if (!scan.Roots.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals([parent.Root, nested.Root, linked, bare]) ||
+            scan.Roots.Count != 4 || scan.Skipped != 1)
+            throw new Exception("Folder scan lost a root, nested worktree or bare repository, or included Git internals");
+        if (reports[0].Directory != scanRoot || reports[0].EstimatedPercent != 0 ||
+            reports[^1] is not { Scanned: 8, Remaining: 0, Repositories: 4, EstimatedPercent: 100 } ||
+            reports.SkipLast(1).Any(p => p.Remaining < 1 || p.EstimatedPercent >= 100))
+            throw new Exception("Directory scan progress does not reflect the visited folders");
+        try { await RepositoryDiscovery.ScanAsync(scanRoot, new CancellationToken(true)); throw new Exception("Folder scan ignored cancellation"); }
+        catch (OperationCanceledException) { }
+        Console.WriteLine("PASS recursive discovery of root, nested, linked, bare and same-name repositories, invalid gitfile and cancellation");
         Console.WriteLine("PASS cross-repository timeline and calendar source, inclusive local days, aliases with identical folder names, branches, deduplication, stash exclusion, selection, missing/empty repositories and cancellation");
+    }
+
+    private sealed class ScanObserver(Action<RepositoryScanProgress> report) : IProgress<RepositoryScanProgress>
+    {
+        public void Report(RepositoryScanProgress value) => report(value);
     }
 
     private static Task Commit(string repo, string time, string subject) => Git(repo, time, "commit", "--allow-empty", "-m", subject);

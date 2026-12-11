@@ -25,12 +25,20 @@ public sealed partial class GitRepository
 
     public async Task ExternalRevisionDiffAsync(string revision, CommitFile file, string? tool = null, CancellationToken cancellationToken = default)
     {
-        var selected = await ToolNameAsync(tool, false, cancellationToken).ConfigureAwait(false);
         var commits = await DiffRevisionsAsync(revision, cancellationToken).ConfigureAwait(false);
         var before = commits.Length > 1 ? commits[0] :
             (await ReadAsync(["hash-object", "-t", "tree", "--stdin"], cancellationToken, "").ConfigureAwait(false)).Trim();
+        await RunRevisionPairToolAsync(before, commits[^1], file, tool, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task ExternalComparisonDiffAsync(GitComparison comparison, CommitFile file, string? tool = null, CancellationToken cancellationToken = default)
+        => RunRevisionPairToolAsync(comparison.LeftHash, comparison.RightHash, file, tool, cancellationToken);
+
+    private async Task RunRevisionPairToolAsync(string before, string after, CommitFile file, string? tool, CancellationToken cancellationToken)
+    {
+        var selected = await ToolNameAsync(tool, false, cancellationToken).ConfigureAwait(false);
         var args = new List<string> { "difftool", "--no-prompt", "--trust-exit-code", $"--tool={selected}",
-            "--find-renames", before, commits[^1], "--" };
+            "--find-renames", RefArgument(before), RefArgument(after), "--" };
         if (file.OriginalPath is { } original) args.Add(original);
         args.Add(file.Path);
         await ReadAsync(args, cancellationToken).ConfigureAwait(false);

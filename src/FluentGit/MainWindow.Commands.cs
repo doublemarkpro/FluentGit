@@ -74,8 +74,8 @@ internal sealed partial class MainWindow
         new(L.Text("仓库"), L.Text("仓库设置…"), () => current!.SettingsAsync(), true, StartsSection: true),
         new(L.Text("窗口"), L.Text("上一个标签"), () => CycleAsync(-1), Key: VirtualKey.PageUp),
         new(L.Text("窗口"), L.Text("下一个标签"), () => CycleAsync(1), Key: VirtualKey.PageDown),
-        new(L.Text("窗口"), L.Text("顶部标签栏"), () => SetTabPosition(false), VerticalPosition: false, StartsSection: true),
-        new(L.Text("窗口"), L.Text("左侧仓库栏"), () => SetTabPosition(true), VerticalPosition: true),
+        new(L.Text("视图"), L.Text("顶部标签栏"), () => SetTabPosition(false), VerticalPosition: false, StartsSection: true),
+        new(L.Text("视图"), L.Text("左侧仓库栏"), () => SetTabPosition(true), VerticalPosition: true),
         new(L.Text("窗口"), L.Text("切换明暗主题"), () => { Settings.Theme = Chrome.IsDark ? "浅色" : "深色"; ApplyAppearance(); Settings.Save(); return Task.CompletedTask; }),
         new(L.Text("窗口"), L.Text("放大工作区"), () => SetZoomAsync(Settings.Zoom + 10), Key: VirtualKey.Add, StartsSection: true),
         new(L.Text("窗口"), L.Text("缩小工作区"), () => SetZoomAsync(Settings.Zoom - 10), Key: VirtualKey.Subtract),
@@ -197,20 +197,13 @@ internal sealed partial class MainWindow
     private void DockTabs()
     {
         bool vertical = Settings.VerticalTabs;
-        var owner = vertical ? workspaceHost : frame;
-        if (owner.Children.Contains(tabs)) return;
-        string action = vertical ? L.Text("切换到顶部标签栏") : L.Text("切换到左侧仓库栏");
-        Chrome.Name(tabPosition, action);
-        ToolTipService.SetToolTip(tabPosition, action);
-        var stripe = new Border { Background = Brush(Muted) };
-        if (vertical) { stripe.Height = 3; stripe.VerticalAlignment = VerticalAlignment.Top; }
-        else { stripe.Width = 4; stripe.HorizontalAlignment = HorizontalAlignment.Left; }
-        tabPosition.Content = new Border { Width = 17, Height = 14, BorderThickness = new(1),
-            BorderBrush = Brush(Muted), CornerRadius = new(2), Padding = new(1), Child = stripe };
+        var owner = vertical ? workspaceHost : navigation;
+        if (owner.Children.Contains(tabs)) { DrawTabs(); return; }
         tabList.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
         tabList.VerticalAlignment = vertical ? VerticalAlignment.Top : VerticalAlignment.Center;
         tabs.Width = vertical ? 180 : double.NaN;
-        tabs.Padding = vertical ? new(5, 8, 4, 4) : new(14, 3, 14, 6);
+        tabs.VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+        tabs.Padding = vertical ? new(5, 8, 4, 4) : new(8, 2, 4, 2);
         tabs.RowDefinitions.Clear();
         tabs.RowDefinitions.Add(vertical ? StarRow() : AutoRow());
         if (vertical) tabs.RowDefinitions.Add(AutoRow());
@@ -219,14 +212,28 @@ internal sealed partial class MainWindow
         openTab.HorizontalAlignment = vertical ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         Grid.SetColumnSpan(tabScroll, vertical ? 2 : 1);
         tabScroll.HorizontalScrollBarVisibility = vertical ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        tabScroll.HorizontalScrollMode = vertical ? ScrollMode.Disabled : ScrollMode.Enabled;
         tabScroll.VerticalScrollBarVisibility = vertical ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-        var other = vertical ? frame : workspaceHost;
+        var other = vertical ? navigation : workspaceHost;
         if (other.Children.Contains(tabs)) other.Children.Remove(tabs);
-        Place(owner, tabs, vertical ? 0 : 1);
+        Place(owner, tabs, column: vertical ? 0 : 1);
         DrawTabs();
+    }
+    internal void SizeNavigation()
+    {
+        var width = navigation.ActualWidth;
+        if (width <= 0) return;
+        double preferred = Settings.VerticalTabs ? 180 : (current?.SidebarWidth ?? 219) * Settings.Zoom / 100;
+        double leading = Math.Clamp(preferred, 104, Math.Max(104, width - 450));
+        brandColumn.Width = destinationColumn.Width = new(leading);
+        double room = Math.Max(0, width - leading);
+        branchHost.MaxWidth = Math.Min(190, room * .22);
+        // Keep the active branch and overflow menu reachable even with many open repositories.
+        tabs.MaxWidth = Settings.VerticalTabs ? 180 : current == null ? room : Math.Max(48, room - branchHost.MaxWidth - Math.Min(278, room * .40));
     }
     private void UpdateZoom()
     {
+        SizeNavigation();
         if (zoomHost.ActualWidth < 1 || zoomHost.ActualHeight < 1) return;
         page.Width = zoomHost.ActualWidth * 100 / Settings.Zoom;
         page.Height = zoomHost.ActualHeight * 100 / Settings.Zoom;

@@ -62,6 +62,8 @@ internal static class ExternalTools
         => repo.ExternalWorkingDiffAsync(file, staged, Read().DiffTool);
     internal static Task DiffRevisionAsync(GitRepository repo, string revision, CommitFile file)
         => repo.ExternalRevisionDiffAsync(revision, file, Read().DiffTool);
+    internal static Task DiffComparisonAsync(GitRepository repo, GitComparison comparison, CommitFile file)
+        => repo.ExternalComparisonDiffAsync(comparison, file, Read().DiffTool);
     internal static Task MergeWorkingAsync(GitRepository repo, string path) => repo.ExternalMergeAsync(path, Read().MergeTool);
     internal static void OpenWorking(GitRepository repo, string path) => Launch(repo.WorkingEditorPath(path), repo.Root);
 
