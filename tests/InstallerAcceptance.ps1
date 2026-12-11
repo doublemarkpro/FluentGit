@@ -31,7 +31,8 @@ function Check($Condition, $Message) {
 }
 function CheckInstalled {
     Check (Test-Path $arp) 'Native uninstall registration exists'
-    Check ((Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion -like "$version+*") 'Installed binary matches candidate'
+    $installedVersion = (Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion
+    Check ($installedVersion -like "$version+*") "Installed $installedVersion matches $version at $folder"
     Check (Test-Path "$folder\FluentGit.dll") 'Self-contained app files are present'
     Check (Test-Path $desktop) 'Desktop shortcut exists'
 }
