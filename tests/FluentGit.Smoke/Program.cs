@@ -17,6 +17,12 @@ internal static partial class Program
                 await EncodingSurveyAsync(scratch.FullName);
             }
             if (args.Contains("--v25-only")) return;
+            if (full || args.Contains("--v26-only"))
+            {
+                await ProductsAsync(scratch.FullName);
+                await ProductActionsAsync(scratch.FullName);
+            }
+            if (args.Contains("--v26-only")) return;
             if (args.Contains("--release-only")) { await ReleaseAcceptance.RunAsync(); return; }
             if (args.Contains("--benchmark-only")) { await BenchmarkAsync(scratch.FullName); return; }
             if (full || args.Contains("--performance-only"))

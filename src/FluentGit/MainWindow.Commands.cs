@@ -89,6 +89,7 @@ internal sealed partial class MainWindow
         new(L.Text("工具"), L.Text("配置备份与导入…"), ProfilesAsync),
         new(L.Text("工具"), L.Text("提交模板…"), TemplatesAsync, StartsSection: true),
         new(L.Text("工具"), L.Text("自定义快捷键…"), ShortcutsAsync),
+        new(L.Text("工程"), L.Text("产品工程…"), ProductsAsync),
         new(L.Text("工程"), L.Text("工程构建…"), OpenEngineeringBuildAsync, true, WorktreeOnly: true, InSimple: true),
         new(L.Text("工程"), L.Text("固件版本库…"), OpenFirmwareCatalogAsync),
         new(L.Text("工程"), L.Text("源码归档…"), OpenSourceArchiveAsync, true, InSimple: true),

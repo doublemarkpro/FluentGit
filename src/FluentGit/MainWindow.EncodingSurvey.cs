@@ -32,7 +32,7 @@ internal sealed partial class MainWindow
         panel.Children.Add(new TextBlock { Text = L.Text("基于字节推测，GB2312 与 GBK 可能无法区分。仅检查源码、头文件与配置，单文件上限 2 MiB，总计 512 MiB。"), TextWrapping = TextWrapping.Wrap });
         var choices = new ComboBox { ItemsSource = new[] { L.Text("全部文件"), L.Text("属性可能不符"), L.Text("可添加规则"), L.Text("需要人工确认") }, SelectedIndex = 0 };
         var list = new ListView { MaxHeight = 260 };
-        var suggestion = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 110 };
+        var suggestion = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 110 };
         var copy = new Button { Content = L.Text("复制所选规则") };
         copy.Click += (_, _) =>
         {
