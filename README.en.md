@@ -18,19 +18,21 @@ Choose **File → Check for updates** to read GitHub release notes and download 
 
 ## 2.0 development preview
 
-The current source builds `2.0.0-preview.1` and includes the 1.6.1 changes. The download above still points to the 1.6.0 stable release.
+The current source builds `2.0.0-preview.2`. The download above still points to the 1.6.0 stable release.
 
 | Where to start | What you can do |
 | --- | --- |
 | Simple mode → Sync versions | Review incoming and outgoing versions before you confirm a transfer. |
-| Simple mode → Versions → Recover version | Compare a saved version with the current commit and open a copy or switch to a recovery branch. |
-| Repository center → Repository status | Filter recent or activity repositories by changes, outgoing or incoming commits, conflicts and unavailable folders. Counts use local upstream references. The timestamp reflects successful fetches and pulls in FluentGit. |
+| Simple mode → Versions | Press `Ctrl+F` to search the current branch by message, author, email, hash or path, including old names. Use **Recover version** to review changes before opening a copy or switching to a recovery branch. |
+| Local changes → Discard history | Search for a saved copy by path and compare it with the current file. Restoring preserves the index and keeps a copy of the file it replaces. |
+| Repository center → Repository status | Filter by name, alias, path or status. Refresh reads local records. **Batch fetch** updates remote-tracking branches for the remotes you select. |
 | Commit activity → Activity report | Review changes by repository or author for this week, last week, this month, last month or your selected dates. Click a commit to inspect the diff. Markdown and CSV exports include full hashes and author emails. Check these before sharing. |
-| Repository → Firmware release | Prepare or verify a local firmware release folder in either mode. |
+| Repository → Firmware release | Generate release notes from a range of commits and verify them alongside your build artifacts. |
 
 ![Monthly report grouped by author, with six commits from two sample repositories and line counts for each change](docs/screenshots/report-en.png)
 
-- **Protect local edits.** FluentGit checks the file contents and the index again when you confirm a discard. If either changed, it leaves your work intact and asks you to review it again. Open **Local changes → Discard history** to find the local copies. They remain until you remove them. Copy a file elsewhere to compare it before restoring it.
+- **Protect local edits.** FluentGit rechecks the file and index before discarding or restoring changes. The preview shows up to 32 KB. Restoring writes the entire file with its original encoding. Each worktree keeps its own local copies until you remove them through **Open directory**.
+- **Batch fetch.** Filter repositories and choose the remotes you want to update. Linked worktrees with the same remote share a single fetch. You can stop the batch and keep completed results. Batch fetch skips merges, pushes, pruning and interactive sign-in. Fetch individually for custom branch mappings or interactive authentication.
 - **Read legacy source files.** Choose Auto, UTF-8 or GBK / GB2312 in the file tree to change the preview. Stage or unstage the whole file if the raw patch contains non-UTF-8 bytes. The import wizard generates encoding rules only for selected sources.
 - **Organize commit activity.** Use the pencil to assign groups, drag names to reorder repositories, or right-click to remove or relink a folder. Filter by date range and author email beside the date controls. By default, shared commits and their line counts go to the first selected repository in the list, using the full commit hash. Turn off deduplication to count each folder separately.
 
@@ -61,8 +63,9 @@ Click **Simple mode** in the upper-right corner of an open repository. Click it 
 ## Prepare a firmware release
 
 1. In **Repository → Firmware release**, select HEAD, a tag or a commit, or enter the full commit hash. Provide a release tag and optionally a hardware model.
-2. Select up to 256 previously built files such as BIN, HEX, ELF, MAP and release notes. Each filename must be unique. Choose an output location and click **Export locally**. Existing release folders are preserved.
-3. Keep the artifacts, `manifest.json` and `SHA256SUMS` together. **Verify folder** checks the manifest, file hashes, source commit and local tag. Checksums verify file integrity. Confirm separately that the artifacts came from the selected source.
+2. Select up to 256 previously built files such as BIN, HEX, ELF, MAP and hand-written release notes. Each filename must be unique.
+3. Optionally select **Generate release notes**, pick a tag or commit that precedes the source in its history and choose **Preview notes**. This reserves `RELEASE_NOTES.md` for the commits since that starting point, their authors and net file changes between the two versions.
+4. Choose an output location and click **Export locally**. Keep the artifacts, notes, `manifest.json` and `SHA256SUMS` together. **Verify folder** checks the manifest, file hashes, source commit and local tags. Checksums verify file integrity. Confirm separately that the artifacts came from the selected source.
 
 Building, tagging, pushing and uploading are separate steps. When the fetch and push URLs for `origin` identify the same GitHub project, you can open GitHub’s new release page from the verification result.
 
@@ -103,7 +106,7 @@ Git LFS and Git-flow require their respective local tools. Git transfers use you
 | --- | --- |
 | `Ctrl+O` / `Ctrl+L` | Choose a repository folder / enter its path |
 | `Ctrl+P` / `Ctrl+G` | Open Quick launch / jump to a commit or reference in history |
-| `Ctrl+F` | Search commits or find text in a working tree diff |
+| `Ctrl+F` | Search versions in simple mode or find commits and working tree diff text in pro mode |
 | `Ctrl+Enter` | Commit staged changes from the commit editor |
 | `Ctrl+W` / `Ctrl+Shift+T` | Close / reopen a repository tab |
 | `F5` | Refresh the current repository |

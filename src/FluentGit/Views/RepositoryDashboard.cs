@@ -16,6 +16,8 @@ internal sealed class RepositoryDashboard : StackPanel
         SelectedIndex = 0
     };
     private readonly TextBlock progress = Label("", 12, Muted);
+    private readonly TextBox search = new() { PlaceholderText = L.Text("搜索仓库名称、备注或路径") };
+    private readonly Button fetch = new() { Content = ActionContent(L.Text("批量获取"), "\uEBD3"), IsEnabled = false };
     private readonly StackPanel list = new() { Spacing = 1 };
     private readonly TextBlock empty = Label("", 14, Muted);
     private readonly List<Entry> rows = [];
@@ -32,29 +34,39 @@ internal sealed class RepositoryDashboard : StackPanel
         this.recent = recent;
         this.reloadHome = reloadHome;
         Spacing = 8;
-        var header = new Grid { ColumnSpacing = 8, RowSpacing = 5 };
+        var header = new Grid { ColumnSpacing = 8 };
         header.ColumnDefinitions.Add(StarCol()); header.ColumnDefinitions.Add(AutoCol());
-        header.RowDefinitions.Add(AutoRow()); header.RowDefinitions.Add(AutoRow());
         var title = Row(10);
         title.Children.Add(Label(L.Text("仓库状态"), 21, Ink, true));
         title.Children.Add(progress);
         Place(header, title);
+        var actions = Row(4);
+        Chrome.Name(fetch, L.Text("批量获取"));
+        fetch.Click += async (_, _) => await window.RunAsync(L.Text("批量获取"), FetchAsync);
+        actions.Children.Add(fetch);
+        actions.Children.Add(IconButton(L.Text("刷新本地状态"), "\uE72C", (_, _) => Refresh()));
+        Place(header, actions, column: 1);
+        Children.Add(header);
+        var fields = new Grid { ColumnSpacing = 8, RowSpacing = 6 };
+        fields.ColumnDefinitions.Add(StarCol()); fields.ColumnDefinitions.Add(AutoCol());
+        fields.RowDefinitions.Add(AutoRow()); fields.RowDefinitions.Add(AutoRow());
+        Chrome.Name(search, search.PlaceholderText);
+        Place(fields, search);
         var controls = Row(6);
         Chrome.Name(source, L.Text("仓库范围"));
         Chrome.Name(filter, L.Text("筛选仓库状态"));
         controls.Children.Add(source); controls.Children.Add(filter);
-        controls.Children.Add(IconButton(L.Text("刷新本地状态"), "\uE72C", (_, _) => Refresh()));
-        Place(header, controls, column: 1);
-        header.SizeChanged += (_, args) =>
+        Place(fields, controls, column: 1);
+        fields.SizeChanged += (_, args) =>
         {
             bool narrow = args.NewSize.Width < 580 * progress.FontSize / 12;
             Grid.SetRow(controls, narrow ? 1 : 0);
             Grid.SetColumn(controls, narrow ? 0 : 1);
-            Grid.SetColumnSpan(title, narrow ? 2 : 1);
+            Grid.SetColumnSpan(search, narrow ? 2 : 1);
             Grid.SetColumnSpan(controls, narrow ? 2 : 1);
         };
-        Children.Add(header);
-        var hint = Label(L.Text("仅读取本地状态。待推送和待接收与本地上游引用比较，获取时间记录 FluentGit 上次成功获取或拉取的时间。"), 12, Muted);
+        Children.Add(fields);
+        var hint = Label(L.Text("刷新只读取本地状态。批量获取更新所选远程的分支记录，不合并代码。"), 12, Muted);
         hint.TextWrapping = TextWrapping.Wrap;
         Children.Add(hint);
         empty.Margin = new(18, 24, 18, 24);
@@ -64,18 +76,33 @@ internal sealed class RepositoryDashboard : StackPanel
             CornerRadius = new(10), Child = box });
 
         source.SelectionChanged += (_, _) => Refresh();
-        filter.SelectionChanged += (_, _) =>
-        {
-            matches = 0;
-            foreach (var row in rows) Filter(row);
-            UpdateProgress();
-        };
+        filter.SelectionChanged += (_, _) => Refilter();
+        search.TextChanged += (_, _) => Refilter();
         Loaded += (_, _) => { if (page.Visibility == Visibility.Visible) Refresh(); };
         Unloaded += (_, _) => loading?.Cancel();
         page.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
         {
             if (page.Visibility != Visibility.Visible) loading?.Cancel();
         });
+    }
+
+    private async Task FetchAsync()
+    {
+        var scope = rows.Where(row => row.Visibility == Visibility.Visible).Select(row => row.Root).ToArray();
+        if (scope.Length == 0 || XamlRoot == null) return;
+        fetch.IsEnabled = false;
+        try
+        {
+            if (await BatchFetchDialog.ShowAsync(this, scope) && IsLoaded) Refresh();
+        }
+        finally { UpdateProgress(); }
+    }
+
+    private void Refilter()
+    {
+        matches = 0;
+        foreach (var row in rows) Filter(row);
+        UpdateProgress();
     }
 
     private async void Refresh()
@@ -86,6 +113,7 @@ internal sealed class RepositoryDashboard : StackPanel
         var token = request.Token;
         try
         {
+            fetch.IsEnabled = false;
             list.Children.Clear();
             rows.Clear();
             complete = matches = 0;
@@ -94,7 +122,7 @@ internal sealed class RepositoryDashboard : StackPanel
             var paths = activity ? settings.ActivityGroups().SelectMany(group => group.Select(p => p.Key)).ToArray() : recent.Paths.ToArray();
             foreach (string path in paths)
             {
-                string alias = activity ? settings.ActivityRepositories[path].Alias : "";
+                string alias = settings.ActivityRepositories.GetValueOrDefault(path)?.Alias ?? "";
                 var row = new Entry(path, alias, window, Refresh);
                 if (!activity)
                 {
@@ -149,12 +177,16 @@ internal sealed class RepositoryDashboard : StackPanel
             5 => status?.Error != null,
             _ => true
         };
+        string term = search.Text.Trim();
+        show = show && (row.Root.Contains(term.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+            || row.Alias.Contains(term, StringComparison.OrdinalIgnoreCase));
         if (show) matches++;
         row.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateProgress()
     {
+        fetch.IsEnabled = matches > 0 && complete == rows.Count;
         progress.Text = complete < rows.Count ? L.Format($"读取中 {complete}/{rows.Count}") : $"{matches} / {rows.Count}";
         empty.Visibility = matches == 0 ? Visibility.Visible : Visibility.Collapsed;
         empty.Text = complete < rows.Count ? L.Text("正在读取仓库状态…") : rows.Count > 0 ? L.Text("没有符合条件的仓库") :
@@ -168,11 +200,13 @@ internal sealed class RepositoryDashboard : StackPanel
         private readonly TextBlock fetched = Label("", 12, Muted);
         private readonly Button open;
         public string Root { get; }
+        public string Alias { get; }
         public DashboardStatus? Status { get; private set; }
 
         public Entry(string path, string alias, MainWindow window, Action refresh)
         {
             Root = path;
+            Alias = alias;
             Padding = new(6, 2, 10, 2);
             ColumnSpacing = 4;
             ColumnDefinitions.Add(StarCol()); ColumnDefinitions.Add(AutoCol());

@@ -530,9 +530,21 @@ public sealed partial class ChangesView : UserControl
 
     private async void OpenRecoveryClicked(object sender, RoutedEventArgs e)
     {
-        if (_repository is not { } repo) return;
-        try { await Launcher.LaunchFolderAsync(await Windows.Storage.StorageFolder.GetFolderFromPathAsync(repo.DiscardFolder)); }
+        if (_repository is not { } repo || _writing || _discardPending) return;
+        _discardPending = true;
+        try
+        {
+            var review = await ShowDiscardHistoryAsync(repo);
+            if (review == null || _repository != repo || _writing) return;
+            var warning = review.Current == null
+                ? L.Text("将在原位置重新创建文件，暂存区保持不变。")
+                : L.Text("当前文件会先保存在「丢弃记录」中，之后仍能找回。暂存区保持不变。");
+            if (await ConfirmAsync(L.Text("恢复到工作区？"), $"{review.Copy.Path}\n{review.Copy.Created:yyyy-MM-dd HH:mm:ss}\n\n{warning}",
+                    L.Text("恢复文件")) && _repository == repo)
+                await WriteAsync(r => r.RestoreDiscardAsync(review));
+        }
         catch (Exception ex) { if (_repository == repo) ShowError(ex); }
+        finally { _discardPending = false; }
     }
 
     private async void RecentMessagesClicked(object sender, RoutedEventArgs e)

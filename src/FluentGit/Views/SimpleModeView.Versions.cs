@@ -9,13 +9,23 @@ namespace FluentGit.Views;
 internal sealed partial class SimpleModeView
 {
     private string? selectedVersion;
-    private const int PageSize = 60;
+    private string versionTerm = "";
+    private TextBox? versionBox;
+    private CancellationTokenSource? versionSearch, versionFiles;
+
+    internal async Task FocusVersionSearchAsync()
+    {
+        if (tab != "history") await NavigateAsync("history");
+        if (versionBox is not { IsEnabled: true } box) return;
+        box.Focus(FocusState.Keyboard);
+        box.SelectAll();
+    }
 
     private async Task ShowVersionsAsync(RepositorySnapshot snapshot, int id, string? revision)
     {
         var layout = Columns();
         var left = new Grid();
-        H.Rows(left, H.Auto, H.Star(), H.Auto);
+        H.Rows(left, H.Auto, H.Auto, H.Star(), H.Auto);
         var header = Bar();
         Place(header, Label(L.Text("版本记录"), 14, Ink, true));
         var recover = ActionButton(L.Text("找回版本"), "\uE7A7", () =>
@@ -23,14 +33,30 @@ internal sealed partial class SimpleModeView
         recover.IsEnabled = false;
         Place(header, recover, column: 2);
         Place(left, header);
-        var list = new StackPanel { Spacing = 4, Padding = new(5, 5, 14, 5) };
-        Place(left, new ScrollViewer { Content = list }, 1);
+        if (receipt != null) versionTerm = "";
+        var search = versionBox = new TextBox
+        {
+            Text = versionTerm,
+            PlaceholderText = L.Text("搜索说明、作者、路径或哈希"),
+            Margin = new(9, 7, 9, 2),
+            IsEnabled = false
+        };
+        Chrome.Name(search, L.Text("搜索版本"));
+        ToolTipService.SetToolTip(search, search.PlaceholderText + "  ·  Ctrl+F");
+        Place(left, search, 1);
+        var list = new StackPanel { Spacing = 4 };
+        var more = new Button { Content = L.Text("加载更多"), Margin = new(6, 2, 6, 4), Visibility = Visibility.Collapsed };
+        var progress = Hint("");
+        progress.Visibility = Visibility.Collapsed;
+        var results = new StackPanel { Spacing = 4, Padding = new(5, 5, 14, 5), Children = { list, progress, more } };
+        var scroll = new ScrollViewer { Content = results };
+        Place(left, scroll, 2);
         var footer = Bar();
         footer.BorderThickness = new(0, 1, 0, 0);
         Place(footer, Icon(BranchGlyph, 14));
         Place(footer, Label(snapshot.Branch, 13), column: 1);
         Place(footer, ActionButton(L.Text("返回改动"), "", () => NavigateAsync("changes"), true), column: 2);
-        Place(left, footer, 2);
+        Place(left, footer, 3);
         Place(layout, H.Card(left));
 
         var right = new Grid { RowSpacing = 8 };
@@ -54,13 +80,6 @@ internal sealed partial class SimpleModeView
             return;
         }
         var head = snapshot.Branches.FirstOrDefault(b => b.Current)?.Hash ?? "HEAD";
-        var versions = await repo.HistoryAsync(head, take: PageSize);
-        if (id != generation) return;
-        var first = versions.FirstOrDefault(c => c.Hash == selectedVersion);
-        if (first == null && revision != null)
-            first = (await repo.HistoryAsync(revision, take: 1)).FirstOrDefault();
-        if (id != generation) return;
-        first ??= versions.FirstOrDefault();
         var pending = await repo.LocalVersionsAsync(snapshot, remote);
         if (id != generation) return;
         if (remote is string target)
@@ -86,18 +105,36 @@ internal sealed partial class SimpleModeView
         }
 
         Border? active = null;
+        void ClearSelection()
+        {
+            versionFiles?.Cancel();
+            preview?.Cancel();
+            recover.IsEnabled = false;
+            selectedVersion = null;
+            if (active != null) active.Background = null;
+            active = null;
+            info.Child = diff.Child = null;
+        }
         async Task Choose(GitCommit version, Border row)
         {
             if (id != generation) return;
-            if (active != null) active.Background = null;
+            ClearSelection();
             active = row;
             row.Background = Brush(Tint);
+            using var request = new CancellationTokenSource();
+            versionFiles = request;
+            IReadOnlyList<CommitFile> changed;
+            try { changed = await repo.CommitFilesAsync(version.Hash, request.Token); }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { return; }
+            catch (Exception ex)
+            {
+                if (!request.IsCancellationRequested) info.Child = Hint(ex.Message);
+                return;
+            }
+            finally { if (versionFiles == request) versionFiles = null; }
+            if (request.IsCancellationRequested || id != generation || active != row) return;
             selectedVersion = version.Hash;
             recover.IsEnabled = true;
-            preview?.Cancel();
-            info.Child = diff.Child = null;
-            var changed = await repo.CommitFilesAsync(version.Hash);
-            if (id != generation || active != row) return;
             var details = new Grid();
             H.Rows(details, H.Auto, H.Star());
             var caption = new StackPanel { Padding = new(12, 9, 12, 8), Spacing = 3 };
@@ -116,16 +153,23 @@ internal sealed partial class SimpleModeView
             };
             Place(details, files, 1);
             info.Child = details;
-            if (changed.Count > 0) files.SelectedIndex = 0;
-            else diff.Child = Hint(L.Text("没有可预览的文本差异。"));
+            if (changed.Count == 0) diff.Child = Hint(L.Text("没有可预览的文本差异。"));
+            else
+            {
+                var term = search.Text.Trim().Replace('\\', '/');
+                int index = 0;
+                for (int i = 0; i < changed.Count && term.Length > 0; i++)
+                    if (changed[i].Path.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                        changed[i].OriginalPath?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                    { index = i; break; }
+                files.SelectedIndex = index;
+                if (index > 0) files.ScrollIntoView(files.SelectedItem);
+            }
         }
 
-        int offset = 0;
-        Border? initialRow = null;
-        void Add(GitCommit version, bool outsidePage = false)
+        Border Add(GitCommit version, bool outsidePage = false)
         {
             var row = new Border { CornerRadius = new(5) };
-            if (version == first) initialRow = row;
             var lines = new StackPanel { Spacing = 4, Padding = new(6, 4, 6, 4) };
             var title = H.Grid(H.Star(), H.Auto);
             title.ColumnSpacing = 6;
@@ -140,34 +184,107 @@ internal sealed partial class SimpleModeView
             }
             lines.Children.Add(title);
             var metadata = Label(version.CommitterDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + "  ·  " + version.ShortHash, 12, Muted);
-            ToolTipService.SetToolTip(metadata, L.Text("上传状态按上次获取的远程记录显示，上传前会重新检查。"));
+            ToolTipService.SetToolTip(metadata, version.Author + " <" + version.Email + ">\n" + version.Hash);
             lines.Children.Add(metadata);
             row.Child = Flat(version.Subject, lines, () => window.RunAsync(L.Text("版本记录"), () => Choose(version, row)));
             list.Children.Add(row);
+            return row;
         }
-        void AddPage(IReadOnlyList<GitCommit> page)
+
+        string? pinned = null;
+        int offset = 0;
+        async Task Load(bool reset, bool initial = false)
         {
-            foreach (var version in page)
-                if (version.Hash != revision || initialRow == null) Add(version);
-            offset += page.Count;
-            if (page.Count < PageSize) return;
-            var more = new Button { Content = L.Text("加载更多") };
-            more.Click += async (_, _) => await window.RunAsync(L.Text("加载更多"), async () =>
+            if (id != generation) return;
+            versionSearch?.Cancel();
+            using var request = new CancellationTokenSource();
+            versionSearch = request;
+            var token = request.Token;
+            string? preferred = initial ? selectedVersion : null;
+            var term = search.Text.Trim();
+            if (reset)
             {
-                more.IsEnabled = false;
-                try
+                ClearSelection();
+                pinned = null;
+                offset = 0;
+                list.Children.Clear();
+                if (scroll.VerticalOffset > 0) scroll.ChangeView(null, 0, null, true);
+            }
+            more.Visibility = Visibility.Collapsed;
+            progress.Text = L.Text("正在读取提交…");
+            progress.Visibility = Visibility.Visible;
+            try
+            {
+                if (reset && !initial && term.Length > 0) await Task.Delay(250, token);
+                var scanned = new Progress<int>(n =>
                 {
-                    var batch = await repo.HistoryAsync(head, skip: offset, take: PageSize);
-                    if (id != generation) return;
-                    list.Children.Remove(more);
-                    AddPage(batch);
+                    if (!token.IsCancellationRequested && versionSearch == request)
+                        progress.Text = L.Format($"已检索 {n:N0} 条提交");
+                });
+                var page = await repo.SearchVersionsAsync(head, term, offset, progress: scanned, token: token);
+                if (id != generation || token.IsCancellationRequested) return;
+                head = page.Head;
+                GitCommit? focus = reset ? page.Versions.FirstOrDefault(c => c.Hash == preferred) : null;
+                if (initial && focus == null && revision != null)
+                    focus = (await repo.HistoryAsync(revision, take: 1, cancellationToken: token)).FirstOrDefault();
+                if (id != generation || token.IsCancellationRequested) return;
+                progress.Visibility = Visibility.Collapsed;
+                Border? selection = null;
+                if (reset)
+                {
+                    focus ??= page.Versions.FirstOrDefault();
+                    if (focus != null && page.Versions.All(c => c.Hash != focus.Hash))
+                    {
+                        pinned = focus.Hash;
+                        selection = Add(focus, true);
+                    }
                 }
-                finally { more.IsEnabled = true; }
-            });
-            list.Children.Add(more);
+                foreach (var version in page.Versions)
+                {
+                    if (version.Hash == pinned) continue;
+                    var row = Add(version);
+                    if (version.Hash == focus?.Hash) selection = row;
+                }
+                if (page.NextOffset is int next)
+                {
+                    offset = next;
+                    more.Content = L.Text("加载更多");
+                    more.Visibility = Visibility.Visible;
+                }
+                if (selection != null && focus != null) await Choose(focus, selection);
+                else if (reset)
+                {
+                    list.Children.Add(Hint(L.Text("没有匹配的版本")));
+                    var clear = new Button { Content = L.Text("清除搜索"), Margin = new(10, 0, 0, 0) };
+                    clear.Click += (_, _) => search.Text = "";
+                    list.Children.Add(clear);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                if (id != generation || token.IsCancellationRequested) return;
+                progress.Text = ex.Message;
+                progress.Visibility = Visibility.Visible;
+                more.Content = L.Text("重试");
+                more.Visibility = Visibility.Visible;
+            }
+            finally { if (versionSearch == request) versionSearch = null; }
         }
-        if (first != null && !versions.Contains(first)) Add(first, true);
-        AddPage(versions);
-        if (first != null && initialRow != null) await Choose(first, initialRow);
+        more.Click += async (_, _) => await Load(offset == 0);
+        search.TextChanged += async (_, _) =>
+        {
+            if (id != generation || search.Text == versionTerm) return;
+            versionTerm = search.Text;
+            await Load(true);
+        };
+        search.KeyDown += (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Escape || search.Text.Length == 0) return;
+            search.Text = "";
+            e.Handled = true;
+        };
+        search.IsEnabled = true;
+        await Load(true, initial: true);
     }
 }

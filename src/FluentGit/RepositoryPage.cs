@@ -138,7 +138,7 @@ internal sealed partial class RepositoryPage : Grid
 
     internal async Task SearchAsync()
     {
-        if (IsSimple) return;
+        if (IsSimple) { await simple!.FocusVersionSearchAsync(); return; }
         if (view == "changes") { changes.FocusDiffSearch(); return; }
         if (view != "history") await NavigateAsync("history");
         history.FocusSearch();

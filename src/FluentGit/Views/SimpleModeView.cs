@@ -45,6 +45,9 @@ internal sealed partial class SimpleModeView : Grid
     {
         generation++;
         preview?.Cancel();
+        versionSearch?.Cancel();
+        versionFiles?.Cancel();
+        versionBox = null;
     }
 
     internal async Task LoadAsync(RepositorySnapshot next)
@@ -54,6 +57,7 @@ internal sealed partial class SimpleModeView : Grid
             selected.Clear();
             known.Clear();
             customNote = receipt = selectedVersion = remote = null;
+            versionTerm = "";
             attributeSource = null;
             uploadOnSave = false;
         }
@@ -71,6 +75,7 @@ internal sealed partial class SimpleModeView : Grid
     {
         tab = target;
         receipt = null;
+        if (target != "history" || revision != null) versionTerm = "";
         if (target == "history" && revision != null) selectedVersion = revision;
         await RenderAsync(revision);
     });

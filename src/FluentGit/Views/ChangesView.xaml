@@ -23,6 +23,12 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="VerticalContentAlignment" Value="Stretch"/>
         </Style>
+        <DataTemplate x:Key="DiscardRow" x:DataType="views:DiscardRow">
+            <StackPanel Padding="9,6,16,6" ToolTipService.ToolTip="{x:Bind FullPath}">
+                <TextBlock Text="{x:Bind FileName}" FontWeight="SemiBold" ui:UiText.BaseSize="13" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{x:Bind Date}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ui:UiText.BaseSize="12" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate x:Key="FileRow" x:DataType="views:ChangesFileRow">
             <Grid ColumnSpacing="9" Padding="5,4">
                 <Grid.ColumnDefinitions>
@@ -78,7 +84,7 @@
                 <TextBlock x:Name="Summary" Grid.Column="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ui:UiText.BaseSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" Grid.Column="2" Spacing="6">
                     <Button x:Name="RecoveryButton" Visibility="Collapsed" Click="OpenRecoveryClicked"
-                            AutomationProperties.Name="{ui:Translate Key='丢弃记录'}" ToolTipService.ToolTip="{ui:Translate Key='打开本机恢复副本目录'}">
+                            AutomationProperties.Name="{ui:Translate Key='丢弃记录'}" ToolTipService.ToolTip="{ui:Translate Key='预览并恢复丢弃的文件'}">
                         <Grid>
                             <FontIcon x:Name="RecoveryIcon" Glyph="&#xE81C;" FontSize="14" Visibility="Collapsed"/>
                             <TextBlock x:Name="RecoveryCaption" Text="{ui:Translate Key='丢弃记录'}"/>

@@ -10,6 +10,20 @@ internal static partial class Program
         {
             IsolateGit(scratch.FullName);
             bool full = !args.Any(a => a.EndsWith("-only", StringComparison.Ordinal));
+            bool preview = full || args.Contains("--preview-only");
+            if (preview || args.Contains("--restore-only"))
+                await DiscardRestoreAsync(scratch.FullName);
+            if (args.Contains("--restore-only")) return;
+            if (preview || args.Contains("--versions-only"))
+                await VersionSearchAsync(scratch.FullName);
+            if (args.Contains("--versions-only")) return;
+            if (preview || args.Contains("--batch-only"))
+                await BatchFetchAsync(scratch.FullName);
+            if (args.Contains("--batch-only")) return;
+            if (preview || args.Contains("--notes-only"))
+                await FirmwareNotesAsync(scratch.FullName);
+            if (args.Contains("--notes-only")) return;
+            if (args.Contains("--preview-only")) return;
             if (full || args.Contains("--sync-only") || args.Contains("--phase-only"))
                 await SimpleSyncAsync(scratch.FullName);
             if (args.Contains("--sync-only")) return;

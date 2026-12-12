@@ -75,7 +75,7 @@ public sealed partial class GitRepository
             var destination = Directory.CreateDirectory(DiscardFolder);
             if (destination.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException(L.Text("不能将恢复副本保存到链接目录。"));
-            var id = $"{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}";
+            var id = NewDiscardId();
             var scratch = Path.Combine(DiscardFolder, ".pending-" + id);
             try
             {
@@ -124,11 +124,17 @@ public sealed partial class GitRepository
     private string RegularWorkTreeFile(string path, bool allowMissing)
     {
         RequireWorkingTree();
+        return RegularFileUnder(Root, path, allowMissing);
+    }
+
+    private static string RegularFileUnder(string root, string path, bool allowMissing)
+    {
         var parts = path.Split(['/', '\\']);
-        if (Path.IsPathRooted(path) || parts.Any(p => string.IsNullOrEmpty(p) || p is "." or ".." ||
-            p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || p.Equals(".git", StringComparison.OrdinalIgnoreCase)))
+        if (Path.IsPathRooted(path) || parts.Any(p => string.IsNullOrEmpty(p) || p.EndsWith('.') || p.EndsWith(' ') ||
+            p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || p.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+            p.Equals("git~1", StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException(L.Text("文件路径必须指向仓库内的文件。"), nameof(path));
-        var item = Root;
+        var item = root;
         for (var i = 0; i < parts.Length; i++)
         {
             item = Path.Combine(item, parts[i]);

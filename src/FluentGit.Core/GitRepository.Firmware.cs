@@ -2,13 +2,18 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Unicode;
 
 namespace FluentGit.Core;
 
 public sealed record FirmwareArtifact(string Name, long Bytes, string Sha256);
 public sealed record FirmwareManifest(int Format, string Project, string Target, string Version, string Commit,
-    bool TaggedAtExport, DateTimeOffset CreatedUtc, FirmwareArtifact[] Artifacts);
+    bool TaggedAtExport, DateTimeOffset CreatedUtc, FirmwareArtifact[] Artifacts)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FirmwareNotesBase? NotesBase { get; init; }
+}
 public sealed record FirmwarePackage(string DirectoryPath, FirmwareManifest Manifest, bool HasLocalTag);
 public sealed record FirmwareSource(string Commit)
 {
@@ -56,12 +61,20 @@ public sealed partial class GitRepository
         throw new InvalidOperationException(L.Text("所选标签或当前分支已改变，请重新选择源码提交。"));
     }
 
+    private async Task CheckFirmwareCommitAsync(string commit, CancellationToken token)
+    {
+        if (commit is { Length: 40 or 64 } && commit.All(char.IsAsciiHexDigit))
+        {
+            var result = await GitProcess.RunAsync(Root, ["rev-parse", "--verify", "--quiet", commit + "^{commit}"], token).ConfigureAwait(false);
+            if (result.ExitCode == 0 && result.Output.TrimEnd() == commit) return;
+            if (result.ExitCode > 1) result.EnsureSuccess();
+        }
+        throw new InvalidOperationException(L.Text("请在当前仓库中选择有效的源码提交。"));
+    }
+
     private async Task<bool> CheckFirmwareSourceAsync(string commit, string version, CancellationToken token)
     {
-        if (commit is not { Length: 40 or 64 } || !commit.All(char.IsAsciiHexDigit) ||
-            await ResolveCommitAsync(commit, token).ConfigureAwait(false) != commit)
-            throw new InvalidOperationException(L.Text("请在当前仓库中选择有效的源码提交。"));
-
+        await CheckFirmwareCommitAsync(commit, token).ConfigureAwait(false);
         var tag = "refs/tags/" + version;
         if (string.IsNullOrWhiteSpace(version) || version.Length > 160 || version.StartsWith('-') ||
             version.Any(char.IsControl) || (await GitProcess.RunAsync(Root, ["check-ref-format", tag], token).ConfigureAwait(false)).ExitCode != 0)
@@ -103,8 +116,12 @@ public sealed partial class GitRepository
         IReadOnlyList<string> inputs, string destination, CancellationToken token = default)
         => ExportFirmwareAsync(new FirmwareSource(commit), version, target, inputs, destination, token: token);
 
-    public async Task<FirmwarePackage> ExportFirmwareAsync(FirmwareSource source, string version, string target,
+    public Task<FirmwarePackage> ExportFirmwareAsync(FirmwareSource source, string version, string target,
         IReadOnlyList<string> inputs, string destination, IProgress<string>? progress = null, CancellationToken token = default)
+        => ExportFirmwareAsync(source, version, target, inputs, destination, null, progress, token);
+
+    public async Task<FirmwarePackage> ExportFirmwareAsync(FirmwareSource source, string version, string target,
+        IReadOnlyList<string> inputs, string destination, FirmwareReleaseNotes? notes, IProgress<string>? progress, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var commit = source.Commit;
@@ -112,6 +129,13 @@ public sealed partial class GitRepository
         if (target.Length > 160) throw new InvalidOperationException(L.Text("硬件型号不能超过 160 个字符。"));
         var paths = inputs.Select(Path.GetFullPath).ToArray();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ManifestName, ChecksumsName };
+        if (notes != null)
+        {
+            if (notes.Owner != this || notes.Source != source)
+                throw new InvalidOperationException(L.Text("源码提交已改变，请重新预览发布说明。"));
+            names.Add(FirmwareReleaseNotes.FileName);
+            await RecheckFirmwareSourceAsync(notes.Baseline, token).ConfigureAwait(false);
+        }
         foreach (var path in paths) CheckArtifactName(names, Path.GetFileName(path));
         var parent = new DirectoryInfo(destination);
         if (!parent.Exists) throw new DirectoryNotFoundException(L.Text("请选择已有的输出目录。"));
@@ -153,14 +177,22 @@ public sealed partial class GitRepository
                     FileShare.None, 65536, FileOptions.Asynchronous);
                 await input.CopyToAsync(file, token).ConfigureAwait(false);
             }
+            if (notes != null)
+            {
+                // Persist exactly the bytes previewed, even if the user has since switched languages.
+                var content = Encoding.UTF8.GetBytes(notes.Markdown);
+                await File.WriteAllBytesAsync(Path.Combine(staging.FullName, FirmwareReleaseNotes.FileName), content, token).ConfigureAwait(false);
+                artifacts.Add(new(FirmwareReleaseNotes.FileName, content.Length, Convert.ToHexStringLower(SHA256.HashData(content))));
+            }
             var manifest = new FirmwareManifest(1, new DirectoryInfo(Root).Name, target, version, commit, tagged,
-                DateTimeOffset.UtcNow, artifacts.ToArray());
+                DateTimeOffset.UtcNow, artifacts.ToArray()) { NotesBase = notes?.NotesBase };
             var json = JsonSerializer.SerializeToUtf8Bytes(manifest, FirmwareJson);
             await File.WriteAllBytesAsync(Path.Combine(staging.FullName, ManifestName), json, token).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(staging.FullName, ChecksumsName), FirmwareChecksums(json, manifest), token).ConfigureAwait(false);
             var verified = await VerifyFirmwareAsync(staging.FullName, token).ConfigureAwait(false);
             if (verified.HasLocalTag != tagged)
                 throw new InvalidOperationException(L.Text("导出期间标签已改变，请重新检查后再试。"));
+            if (notes != null) await RecheckFirmwareSourceAsync(notes.Baseline, token).ConfigureAwait(false);
             await RecheckFirmwareSourceAsync(source, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             Directory.Move(staging.FullName, output);
@@ -188,8 +220,10 @@ public sealed partial class GitRepository
         }
         var json = await ReadMetadataAsync(ManifestName).ConfigureAwait(false);
         var manifest = JsonSerializer.Deserialize<FirmwareManifest>(json, FirmwareJson);
-        if (manifest is not { Format: 1, Artifacts.Length: > 0 and <= MaxArtifacts, Project: not null, Target: not null } ||
-            manifest.Artifacts.Any(a => a == null))
+        if (manifest is not { Format: 1, Artifacts.Length: > 0, Project: not null, Target: not null } ||
+            manifest.Artifacts.Length > MaxArtifacts + (manifest.NotesBase == null ? 0 : 1) ||
+            manifest.Artifacts.Any(a => a == null) ||
+            manifest.NotesBase != null && !manifest.Artifacts.Any(a => a.Name == FirmwareReleaseNotes.FileName))
             throw new InvalidDataException(L.Text("固件清单无效或版本不受支持。"));
         var checksums = await ReadMetadataAsync(ChecksumsName).ConfigureAwait(false);
         if (!checksums.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(FirmwareChecksums(json, manifest))))
@@ -209,6 +243,8 @@ public sealed partial class GitRepository
         var tagged = await CheckFirmwareSourceAsync(manifest.Commit, manifest.Version, token).ConfigureAwait(false);
         if (manifest.TaggedAtExport && !tagged)
             throw new InvalidOperationException(L.Text("导出时使用的版本标签在当前仓库中不存在，请先获取或恢复该标签。"));
+        if (manifest.NotesBase is { } baseline)
+            await CheckFirmwareNotesBaseAsync(baseline, manifest.Commit, token).ConfigureAwait(false);
         return new(folder, manifest, tagged);
     }
 

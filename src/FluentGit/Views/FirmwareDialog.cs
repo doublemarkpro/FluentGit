@@ -20,6 +20,8 @@ internal sealed class FirmwareDialog
     private readonly StackPanel files = new() { Spacing = 2, Margin = new(0, 0, 14, 0) };
     private readonly TextBlock feedback = Label("", 13, Muted);
     private readonly ProgressBar progress = new() { Visibility = Visibility.Collapsed };
+    private readonly CheckBox includeNotes = new() { Content = L.Text("生成发布说明") };
+    private FirmwareReleaseNotes? notes;
     private FirmwarePackage? package;
     private bool busy;
     private int selection;
@@ -80,7 +82,6 @@ internal sealed class FirmwareDialog
             }
             catch (Exception ex) { if (generation == selection) feedback.Text = ex.Message; }
         };
-        hash.TextChanged += (_, _) => Validate();
         version.TextChanged += (_, _) => Validate();
         output.TextChanged += (_, _) => Validate();
         source.SelectedIndex = 0;
@@ -110,14 +111,17 @@ internal sealed class FirmwareDialog
             if (await window.PickFolderAsync() is { } dir && !token.IsCancellationRequested) output.Text = dir;
         })), column: 1);
         fields.Children.Add(folder);
+        FirmwareSource CurrentSource() => pinned ?? new FirmwareSource(hash.Text.Trim().ToLowerInvariant());
+        fields.Children.Add(includeNotes);
+        fields.Children.Add(NotesEditor(choices.Skip(head == null ? 0 : 1).ToArray(), CurrentSource));
         dialog.PrimaryButtonClick += async (_, e) =>
         {
             e.Cancel = true;
             string progressText = L.Text("正在复制产物并校验 SHA256…");
             var copying = new Progress<string>(name => { if (busy) feedback.Text = progressText + "  " + name; });
             await RunAsync(progressText, async token =>
-                package = await repo.ExportFirmwareAsync(pinned ?? new FirmwareSource(hash.Text.Trim().ToLowerInvariant()), version.Text.Trim(),
-                    target.Text.Trim(), paths, output.Text.Trim(), copying, token));
+                package = await repo.ExportFirmwareAsync(CurrentSource(), version.Text.Trim(), target.Text.Trim(),
+                    paths, output.Text.Trim(), notes, copying, token));
         };
         dialog.SecondaryButtonClick += async (_, e) =>
         {
@@ -155,7 +159,11 @@ internal sealed class FirmwareDialog
         progress.IsIndeterminate = true;
         try { await action(lifetime.Token); }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { feedback.Text = ex.Message; }
+        catch (Exception ex)
+        {
+            feedback.Text = ex.Message;
+            Reveal(feedback);
+        }
         finally
         {
             busy = false;
@@ -169,8 +177,92 @@ internal sealed class FirmwareDialog
         else if (feedback.Text == text) feedback.Text = "";
     }
 
+    private static void Reveal(FrameworkElement element)
+    {
+        element.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!element.IsLoaded || element.Visibility != Visibility.Visible) return;
+            element.UpdateLayout();
+            element.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 1 });
+        });
+    }
+
     private void Validate() => dialog.IsPrimaryButtonEnabled = !busy && paths.Count > 0 &&
+        (includeNotes.IsChecked != true || notes != null) &&
         !string.IsNullOrWhiteSpace(version.Text) && !string.IsNullOrWhiteSpace(output.Text) && hash.Text.Trim().Length is 40 or 64;
+
+    private StackPanel NotesEditor((string Text, string? Hash, string? Tag)[] choices, Func<FirmwareSource> currentSource)
+    {
+        var panel = new StackPanel { Spacing = 6, Visibility = Visibility.Collapsed };
+        var hint = Label(L.Text("RELEASE_NOTES.md 将包含作者、提交说明和文件路径。请先预览再生成。"), 12, Muted);
+        hint.TextWrapping = TextWrapping.Wrap;
+        panel.Children.Add(hint);
+        var baseline = new ComboBox
+        {
+            PlaceholderText = L.Text("选择起始标签或提交"), HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = choices.Select(c => c.Text).ToArray(), MinWidth = 0
+        };
+        Name(baseline, L.Text("起始版本（不含）"));
+        var manual = new TextBox { PlaceholderText = L.Text("起始版本的完整哈希"), Visibility = Visibility.Collapsed };
+        Name(manual, manual.PlaceholderText);
+        var content = Label("", 12);
+        content.TextWrapping = TextWrapping.Wrap;
+        content.TextTrimming = TextTrimming.None;
+        content.IsTextSelectionEnabled = true;
+        content.Margin = new(0, 0, 14, 0);
+        var preview = new ScrollViewer { Content = content, MaxHeight = 170, Visibility = Visibility.Collapsed };
+        var show = Button(L.Text("预览说明"), "\uE8A5", async (_, _) =>
+            await RunAsync(L.Text("正在整理发布说明…"), async token =>
+            {
+                notes = null;
+                preview.Visibility = Visibility.Collapsed;
+                var item = choices[baseline.SelectedIndex];
+                var start = item.Tag is string tag
+                    ? await repo.PinFirmwareSourceAsync("refs/tags/" + tag, token)
+                    : new FirmwareSource(item.Hash ?? manual.Text.Trim().ToLowerInvariant());
+                var result = await repo.PreviewFirmwareNotesAsync(start, currentSource(), token);
+                token.ThrowIfCancellationRequested();
+                const int limit = 16000;
+                var markdown = result.Markdown;
+                if (markdown.Length > limit)
+                {
+                    int stop = markdown.LastIndexOf('\n', limit);
+                    markdown = markdown[..(stop + 1)] + L.Text("预览已截断，生成的文件将包含全部记录。");
+                }
+                content.Text = markdown;
+                preview.Visibility = Visibility.Visible;
+                preview.ChangeView(null, 0, null, true);
+                notes = result;
+                Reveal(preview);
+            }));
+        var controls = new Grid { ColumnSpacing = 6 };
+        controls.ColumnDefinitions.Add(StarCol()); controls.ColumnDefinitions.Add(AutoCol());
+        Place(controls, baseline);
+        Place(controls, show, column: 1);
+        panel.Children.Add(controls);
+        panel.Children.Add(manual);
+        panel.Children.Add(preview);
+
+        void ResetPreview()
+        {
+            notes = null;
+            preview.Visibility = Visibility.Collapsed;
+            panel.Visibility = includeNotes.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            bool entering = baseline.SelectedIndex == choices.Length - 1;
+            manual.Visibility = entering ? Visibility.Visible : Visibility.Collapsed;
+            show.IsEnabled = hash.Text.Trim().Length is 40 or 64 && baseline.SelectedIndex >= 0 &&
+                (!entering || manual.Text.Trim().Length is 40 or 64);
+            Validate();
+        }
+        includeNotes.Checked += (_, _) => { ResetPreview(); Reveal(panel); };
+        includeNotes.Unchecked += (_, _) => ResetPreview();
+        manual.TextChanged += (_, _) => ResetPreview();
+        hash.TextChanged += (_, _) => ResetPreview();
+        source.SelectionChanged += (_, _) => ResetPreview();
+        baseline.SelectionChanged += (_, _) => ResetPreview();
+        ResetPreview();
+        return panel;
+    }
 
     private void RenderFiles()
     {
