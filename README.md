@@ -4,7 +4,7 @@
 
 FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点选提交图中的节点就能看到那次提交改了哪些文件，也可以切到工作区，只暂存准备提交的几行。FluentGit 调用本机 Git，和终端、编辑器共用同一份工作树与暂存区。
 
-[下载 1.6.0 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.6.0/FluentGit-1.6.0-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v1.6.0/FluentGit-1.6.0-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[下载 2.7.0 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v2.7.0/FluentGit-2.7.0-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v2.7.0/FluentGit-2.7.0-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit 中文浅色界面：TrailNotes 的提交图、合并记录，以及所选提交的 Python 代码差异](docs/screenshots/history-zh.png)
 
@@ -16,7 +16,7 @@ FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点�
 
 在「文件 → 检查更新」可读取 GitHub 发布说明、下载安装包，并在 SHA256 校验通过后打开安装向导。稳定版默认只检查正式发布，可在偏好设置中启用预发布通道。1.1.1 和 1.1.2 遇到 GitHub API 限流时，稳定通道可能只显示发布页链接。可暂时将更新通道改为「稳定版和预发布版」再检查，或运行上方安装包覆盖升级。1.2.0 已修复稳定通道的安装包识别。**使用 preview.8 或 preview.9 的用户**，如果检查更新时闪退，请直接运行上方的稳定版安装包覆盖升级。
 
-## 2.7.0 源码版
+## 2.7.0 稳定版
 
 - **固件管理**　按硬件型号与配置串行构建，查看程序版本、参数和归档记录。按实际地址比较 Intel HEX，或为 BIN 指定偏移后逐段跳转。用 MAP 对比检查函数、模块和段大小，设置每个仓库的 Flash 与 RAM 预算。
 - **客户交付**　从固件版本库选择已验证的产物，填写更新说明并逐项复核。生成含源码提交号、SHA256 清单及匹配构建摘要的 ZIP。客户版本记录支持搜索和重新校验。
@@ -30,7 +30,7 @@ FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点�
 - **工作区**　用 Ctrl+Shift+A 按路径搜索标签，右键可固定、着色或关闭右侧标签。批量关闭会保留固定标签和运行中的仓库。侧栏、历史、文件列表与差异区的分栏比例按仓库保存。
 - **浏览与更新**　历史分页和文件历史使用有容量上限的缓存。大型历史差异每 1,000 行分段显示。更新窗口内可继续中断的下载，启动安装前校验文件、检查磁盘空间并备份配置和草稿。
 
-以下功能可从当前源码构建。上方下载链接仍指向 1.6.0。详见 [分阶段开发与验收记录](docs/分阶段开发计划.md)。
+旧版可通过「文件 → 检查更新」直接升级。启动安装向导后，请先关闭 FluentGit 再继续。详见 [分阶段开发与验收记录](docs/分阶段开发计划.md)。
 
 ![WinUI 3 活动仪表盘，显示两个示例仓库近 14 天的真实提交数、增删行数和待上传版本](docs/screenshots/insights-zh.png)
 

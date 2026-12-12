@@ -4,7 +4,7 @@
 
 FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the graph to see exactly what changed, or switch to the working tree to stage just the lines you want in your next commit. FluentGit uses your local Git installation and shares the working tree and index with your terminal and editor.
 
-[Download 1.6.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.6.0/FluentGit-1.6.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.6.0/FluentGit-1.6.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[Download 2.7.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v2.7.0/FluentGit-2.7.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v2.7.0/FluentGit-2.7.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit in English and dark mode, showing the TrailNotes commit graph, a merged branch and the Python diff for the selected commit](docs/screenshots/history-en.png)
 
@@ -16,7 +16,7 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
 
-## What's in the 2.7.0 source build
+## What's new in 2.7.0
 
 - **Firmware** — Run builds by board and configuration, inspect toolchain records, compare Intel HEX by address, set offsets for BIN files and navigate changed ranges. Compare MAP symbols, modules and sections against per-repository Flash and RAM budgets.
 - **Customer delivery** — Review a verified library package and add release notes. Generate a ZIP with the source commit, checksums and a matching build summary when available. Search the local delivery history and recheck package integrity.
@@ -30,7 +30,7 @@ Choose **File → Check for updates** to read GitHub release notes and download 
 - **Workspace** — Search tabs by path with Ctrl+Shift+A. Right-click to pin, color or close tabs to the right. Bulk close keeps pinned and busy tabs. Each repository remembers sidebar visibility and pane sizes.
 - **Browsing and updates** — Bounded caches for commit pages and file history, 1,000-row history diff pages, resumable downloads in the update dialog, disk checks, installer verification and backups of settings and drafts.
 
-Build the current source to try these features. The download above still points to 1.6.0.
+To upgrade, choose **File → Check for updates**. Once the installer opens, close FluentGit before continuing.
 
 ![The WinUI 3 activity dashboard shows 14 days of commits, changed lines and outgoing work from two example repositories](docs/screenshots/insights-en.png)
 
