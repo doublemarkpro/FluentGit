@@ -18,6 +18,10 @@ internal sealed partial class SimpleModeView
         H.Rows(left, H.Auto, H.Star(), H.Auto);
         var header = Bar();
         Place(header, Label(L.Text("版本记录"), 14, Ink, true));
+        var recover = ActionButton(L.Text("找回版本"), "\uE7A7", () =>
+            selectedVersion is string hash ? RecoverAsync(hash) : Task.CompletedTask, true);
+        recover.IsEnabled = false;
+        Place(header, recover, column: 2);
         Place(left, header);
         var list = new StackPanel { Spacing = 4, Padding = new(5, 5, 14, 5) };
         Place(left, new ScrollViewer { Content = list }, 1);
@@ -89,6 +93,7 @@ internal sealed partial class SimpleModeView
             active = row;
             row.Background = Brush(Tint);
             selectedVersion = version.Hash;
+            recover.IsEnabled = true;
             preview?.Cancel();
             info.Child = diff.Child = null;
             var changed = await repo.CommitFilesAsync(version.Hash);
@@ -100,7 +105,7 @@ internal sealed partial class SimpleModeView
             ToolTipService.SetToolTip(subject, (version.Subject + "\n" + version.Body).TrimEnd());
             caption.Children.Add(subject);
             caption.Children.Add(Label(version.Author + "  ·  " + version.CommitterDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
-                + "  ·  " + L.Format($"{changed.Count} 个文件"), 12, Muted));
+                + "  ·  " + FileCount(changed.Count), 12, Muted));
             Place(details, caption);
             var files = H.List(H.FileTemplate());
             files.ItemsSource = changed.Select(f => new HistoryFileRow(f.Path, f.Status, f.OriginalPath)).ToArray();
@@ -122,10 +127,19 @@ internal sealed partial class SimpleModeView
             var row = new Border { CornerRadius = new(5) };
             if (version == first) initialRow = row;
             var lines = new StackPanel { Spacing = 4, Padding = new(6, 4, 6, 4) };
-            lines.Children.Add(Label(version.Subject, 13, Ink, true));
-            var status = pending == null || outsidePage
-                ? "" : "  ·  " + (pending.Contains(version.Hash) ? L.Text("待上传") : L.Text("已在远程"));
-            var metadata = Label(version.CommitterDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + "  ·  " + version.ShortHash + status, 12, Muted);
+            var title = H.Grid(H.Star(), H.Auto);
+            title.ColumnSpacing = 6;
+            Place(title, Label(version.Subject, 13, Ink, true));
+            ToolTipService.SetToolTip(title, version.Subject);
+            if (pending != null && !outsidePage)
+            {
+                bool local = pending.Contains(version.Hash);
+                var badge = Label(local ? L.Text("待上传") : L.Text("已在远程"), 11, local ? Green : Muted);
+                ToolTipService.SetToolTip(badge, L.Text("上传状态按上次获取的远程记录显示，上传前会重新检查。"));
+                Place(title, badge, column: 1);
+            }
+            lines.Children.Add(title);
+            var metadata = Label(version.CommitterDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + "  ·  " + version.ShortHash, 12, Muted);
             ToolTipService.SetToolTip(metadata, L.Text("上传状态按上次获取的远程记录显示，上传前会重新检查。"));
             lines.Children.Add(metadata);
             row.Child = Flat(version.Subject, lines, () => window.RunAsync(L.Text("版本记录"), () => Choose(version, row)));

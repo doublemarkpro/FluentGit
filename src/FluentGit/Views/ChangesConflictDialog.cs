@@ -26,7 +26,7 @@ internal sealed class ChangesConflictDialog : ContentDialog
         Resources["ContentDialogMaxWidth"] = 820d;
         _file = file;
         var body = new StackPanel { Spacing = 10, Width = Math.Clamp(root.Size.Width - 120, 300, 730) };
-        var name = new TextBlock { Text = path, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        var name = new TextBlock { Text = path + "  ·  " + file.EncodingName, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         body.Children.Add(name);
         var nav = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         for (var i = 0; i < file.Blocks.Count; i++) _blocks.Items.Add(L.Format($"冲突区块 {i + 1}"));
@@ -55,6 +55,18 @@ internal sealed class ChangesConflictDialog : ContentDialog
         _preview.Visibility = Visibility.Collapsed;
         _preview.Height = 280;
         body.Children.Add(_preview);
+        var validation = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        body.Children.Add(validation);
+        PrimaryButtonClick += (_, e) =>
+        {
+            try { _file.ResolvedBytes(); }
+            catch (InvalidOperationException error)
+            {
+                e.Cancel = true;
+                validation.Text = error.Message;
+                validation.Visibility = Visibility.Visible;
+            }
+        };
         Content = new ScrollViewer { MaxHeight = Math.Clamp(root.Size.Height - 260, 140, 520), Content = body,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         _blocks.SelectionChanged += (_, _) => ShowBlock();

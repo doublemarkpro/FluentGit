@@ -39,6 +39,25 @@ internal static class GitProcess
         return result.Output;
     }
 
+    internal static async Task<TextPreview> PreviewAsync(string directory, IEnumerable<string> args,
+        CancellationToken token, bool noIndex = false, bool blame = false)
+    {
+        var result = await RunPreviewAsync(directory, args, token, blame).ConfigureAwait(false);
+        if (result.Code != 0 && !(noIndex && result.Code == 1))
+            new GitResult(result.Code, result.Output.Text, result.Error).EnsureSuccess();
+        return result.Output;
+    }
+
+    internal static Task<(int Code, TextPreview Output, string Error)> RunPreviewAsync(
+        string directory, IEnumerable<string> args, CancellationToken token, bool blame = false) =>
+        RunCoreAsync(directory, args, token, null, null, async process =>
+        {
+            using var buffer = new MemoryStream();
+            await process.StandardOutput.BaseStream.CopyToAsync(buffer).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return SourceEncodingTools.GitOutput(buffer.GetBuffer().AsSpan(0, (int)buffer.Length), blame);
+        });
+
     internal static async Task CopyBlobAsync(string directory, string objectId, string destination, CancellationToken token)
     {
         await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);

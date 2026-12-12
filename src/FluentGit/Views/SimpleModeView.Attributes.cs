@@ -34,10 +34,26 @@ internal sealed partial class SimpleModeView
         types.TextChanging += (_, _) => patterns = types.Text;
         codec.SelectionChanged += (_, _) => encoding = (string)codec.SelectedItem;
         panel.Children.Add(types);
+        var choose = Row(6);
+        choose.Children.Add(ActionButton(L.Text("选择目录"), "\uE8B7", () => BrowseAsync(true), true));
+        choose.Children.Add(ActionButton(L.Text("选择文件"), "\uE8A5", () => BrowseAsync(false), true));
+        panel.Children.Add(choose);
+        Task BrowseAsync(bool folder) => window.RunAsync(L.Text("选择源码范围"), async () =>
+        {
+            var path = folder ? await window.PickFolderAsync() :
+                (await new Microsoft.Windows.Storage.Pickers.FileOpenPicker(window.AppWindow.Id).PickSingleFileAsync())?.Path;
+            if (path == null) return;
+            var relative = Path.GetRelativePath(repo.Root, path).Replace('\\', '/');
+            if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith("../", StringComparison.Ordinal) ||
+                relative.IndexOfAny([',', '，', ';', '；']) >= 0)
+                throw new ArgumentException(L.Text("请选择当前仓库内的目录或文件，路径不能包含逗号或分号。"));
+            var prefix = relative == "." ? "" : relative + "/";
+            types.Text = folder ? $"{prefix}*.c, {prefix}*.h" : relative;
+        });
         panel.Children.Add(codec);
         var insert = new Button { Content = L.Text("插入或更新规则"), HorizontalAlignment = HorizontalAlignment.Stretch };
         panel.Children.Add(insert);
-        var note = Hint(L.Text("请选择文件当前的编码。Git 保存时转为 UTF-8，检出时还原。混合编码工程可限定到目录，例如 Src/*.c。"));
+        var note = Hint(L.Text("请选择文件当前的编码。Git 保存时转为 UTF-8，检出时还原。可指定单个文件或按目录匹配，例如 Old src/*.c。"));
         note.Margin = new(0, 2, 2, 0);
         panel.Children.Add(note);
         Place(layout, H.Card(new ScrollViewer { Content = panel }));

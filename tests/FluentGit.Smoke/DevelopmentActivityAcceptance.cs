@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FluentGit.Core;
+using FluentGit;
 
 internal static class DevelopmentActivityAcceptance
 {
@@ -64,6 +65,21 @@ internal static class DevelopmentActivityAcceptance
             heat.Commits.Sum(c => c.AddedLines + c.DeletedLines) != 5 || heat.Errors.Count != 0)
             throw new Exception("Heatmap line counts lost root edits or double-counted merges, renames or binary changes");
         Console.WriteLine("PASS heatmap commit and line totals across repositories, including root, merge, rename, binary and empty commits");
+        var clone = Path.Combine(scratch, "activity copy");
+        await GitRepository.CloneAsync(empty, clone);
+        var doubled = await DevelopmentActivity.ReadAsync([empty, clone], day, day, zone: zone, includeLineCounts: true);
+        var unique = doubled.Filter([clone, empty], true, null, out var duplicates);
+        if (duplicates != 4 || unique.Count != 4 || unique.Any(c => c.Root != clone) || unique.Sum(c => c.AddedLines + c.DeletedLines) != 5 ||
+            doubled.Filter([empty, clone], false, null, out _).Count != 8 || doubled.Filter([empty, clone], true, null, out _).Any(c => c.Root != empty))
+            throw new Exception("Duplicate clones must preserve project priority and count lines once");
+        Console.WriteLine("PASS clone deduplication, optional per-directory totals and drag ordering");
+        var filter = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "nobody@example.invalid" };
+        if (doubled.Filter([clone, empty], true, filter, out _).Count != 0) throw new Exception("Wrong email filter");
+        filter.Add(unique[0].AuthorEmail.ToUpperInvariant());
+        if (unique[0].AuthorEmail.Length == 0 || doubled.Filter([clone, empty], true, filter, out _).Count != 4)
+            throw new Exception("Author filtering lost matches");
+        Console.WriteLine("PASS author email filtering, multiple aliases and combined deduplication");
+        CheckCatalog(scratch, a, b, clone);
         var scanRoot = Path.Combine(scratch, "scan");
         var parent = await GitRepository.InitAsync(scanRoot);
         var nested = await GitRepository.InitAsync(Path.Combine(scanRoot, "A", "同名"));
@@ -87,6 +103,36 @@ internal static class DevelopmentActivityAcceptance
         catch (OperationCanceledException) { }
         Console.WriteLine("PASS recursive discovery of root, nested, linked, bare and same-name repositories, invalid gitfile and cancellation");
         Console.WriteLine("PASS cross-repository timeline and calendar source, inclusive local days, aliases with identical folder names, branches, deduplication, stash exclusion, selection, missing/empty repositories and cancellation");
+    }
+
+    private static void CheckCatalog(string scratch, string a, string b, string clone)
+    {
+        string? previous = Environment.GetEnvironmentVariable("FLUENTGIT_PROFILE");
+        Environment.SetEnvironmentVariable("FLUENTGIT_PROFILE", Path.Combine(scratch, "settings"));
+        try
+        {
+            var prefs = new ClientSettings { DeduplicateActivity = false };
+            prefs.AddActivityRepository(a);
+            prefs.AddActivityRepository(b);
+            prefs.ActivityRepositories[a] = new("A", false, 8, "#123456", "team");
+            prefs.MoveActivityRepository(b, a, false);
+            prefs.RelinkActivityRepository(a, clone);
+            prefs.Save();
+            prefs = ClientSettings.Load();
+            if (!prefs.ActivityRepositories.Keys.SequenceEqual([b, clone]) || prefs.ActivityRepositories[b].Group != "team" ||
+                prefs.ActivityRepositories[clone] != new ActivityRepository("A", false, 8, "#123456", "team") ||
+                !prefs.HiddenActivityRepositories.Contains(a) || prefs.DeduplicateActivity) throw new Exception("Activity preferences lost");
+            prefs.RemoveActivityRepository(b);
+            prefs.Save();
+            prefs = ClientSettings.Load();
+            if (!prefs.HiddenActivityRepositories.Contains(b) || prefs.ActivityRepositories.ContainsKey(b))
+                throw new Exception("Removed project was not remembered");
+            prefs.AddActivityRepository(b);
+            if (prefs.HiddenActivityRepositories.Contains(b) || !prefs.ActivityRepositories[b].Selected)
+                throw new Exception("Cannot explicitly add a removed repository");
+            Console.WriteLine("PASS activity group, project order, relink, removal, re-add and settings persistence");
+        }
+        finally { Environment.SetEnvironmentVariable("FLUENTGIT_PROFILE", previous); }
     }
 
     private sealed class ScanObserver(Action<RepositoryScanProgress> report) : IProgress<RepositoryScanProgress>

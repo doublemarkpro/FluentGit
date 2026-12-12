@@ -48,10 +48,19 @@ public sealed partial class GitRepository
     }
 
     public Task FetchAsync(string? remote = null, CancellationToken cancellationToken = default)
-        => CommandAsync(remote is null ? ["fetch", "--all"] : ["fetch", RefArgument(remote)], cancellationToken);
+        => WriteAsync(async () =>
+        {
+            if (remote is null && Lines(await ReadAsync(["remote"], cancellationToken).ConfigureAwait(false)).Length == 0) return;
+            await ReadAsync(["fetch", remote is null ? "--all" : RefArgument(remote)], cancellationToken).ConfigureAwait(false);
+            RecordSuccessfulFetch();
+        }, cancellationToken, allowBare: true);
 
     public Task PullAsync(CancellationToken cancellationToken = default)
-        => CommandAsync(["pull", "--no-edit"], cancellationToken);
+        => WriteAsync(async () =>
+        {
+            await ReadAsync(["pull", "--no-edit"], cancellationToken).ConfigureAwait(false);
+            RecordSuccessfulFetch();
+        }, cancellationToken);
 
     public Task PushAsync(string? remote = null, bool setUpstream = false, CancellationToken cancellationToken = default)
     {

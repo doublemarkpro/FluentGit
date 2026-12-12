@@ -73,6 +73,7 @@ internal sealed partial class MainWindow
         new(L.Text("仓库"), L.Text("复制仓库路径"), () => CopyPath(current!), true, StartsSection: true, InSimple: true),
         new(L.Text("仓库"), L.Text("在资源管理器中打开"), () => OpenFolderOrTerminalAsync(current!, false), true, VirtualKey.O, CtrlAlt, InSimple: true),
         new(L.Text("仓库"), L.Text("在终端中打开"), () => OpenFolderOrTerminalAsync(current!, true), true, VirtualKey.T, CtrlAlt),
+        new(L.Text("仓库"), L.Text("固件发布…"), OpenFirmwareReleaseAsync, true, StartsSection: true, InSimple: true),
         new(L.Text("仓库"), L.Text("仓库设置…"), () => current!.SettingsAsync(), true, StartsSection: true),
         new(L.Text("窗口"), L.Text("上一个标签"), () => CycleAsync(-1), Key: VirtualKey.PageUp),
         new(L.Text("窗口"), L.Text("下一个标签"), () => CycleAsync(1), Key: VirtualKey.PageDown),

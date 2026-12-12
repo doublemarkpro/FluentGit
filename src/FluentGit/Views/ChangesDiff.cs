@@ -20,10 +20,10 @@ internal sealed class ChangesDiff
     private bool _lossyText;
     public List<DiffLine> Lines { get; } = [];
 
-    public static ChangesDiff Parse(string patch)
+    public static ChangesDiff Parse(string patch, bool utf8 = true)
     {
         var result = new ChangesDiff();
-        result._lossyText = patch.Contains('\uFFFD');
+        result._lossyText = !utf8 || patch.Contains('\uFFFD');
         if (patch.Length == 0)
             return result;
 

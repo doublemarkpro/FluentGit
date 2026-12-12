@@ -44,7 +44,7 @@ internal static class WorktreeAcceptance
         await File.WriteAllTextAsync(untracked, "preserve");
         await RejectAsync(() => repo.RemoveWorktreeAsync(work));
         Check(File.Exists(untracked), "Git protects dirty worktree contents");
-        await linked.DiscardAsync((await linked.SnapshotAsync()).Changes.Single());
+        await linked.DiscardAsync(await linked.ReviewDiscardAsync((await linked.SnapshotAsync()).Changes.Single()));
         await RunAsync(repo.Root, "git", "worktree", "lock", "--reason", "test lock", linkedPath);
         var locked = await BranchWorktreeAsync(repo, "test/work");
         await RejectAsync(() => repo.RemoveWorktreeAsync(locked));

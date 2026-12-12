@@ -17,15 +17,17 @@ internal sealed class ConflictBlock(int start, int end, string ours, string thei
 internal sealed class ChangesConflict
 {
     private static readonly Regex StartMarker = new(@"^(<{7,})(?: [^\r\n]*)?\r?$", RegexOptions.Multiline);
-    private readonly bool _bom;
+    private readonly GitConflictText _source;
+    public string EncodingName => _source.EncodingName;
     private readonly string _text;
     public string Eol { get; }
     public List<ConflictBlock> Blocks { get; }
 
     public ChangesConflict(GitConflictText file)
     {
-        _bom = file.Original.AsSpan().StartsWith(Encoding.UTF8.Preamble);
-        _text = Encoding.UTF8.GetString(file.Original, _bom ? 3 : 0, file.Original.Length - (_bom ? 3 : 0));
+        _source = file;
+        _text = file.Decode();
+        if (_text.StartsWith('\uFEFF')) _text = _text[1..];
         Eol = _text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         Blocks = Parse(_text);
         if (Blocks.Count == 0)
@@ -113,7 +115,8 @@ internal sealed class ChangesConflict
     {
         if (Blocks.Any(b => b.Resolution is null))
             throw new InvalidOperationException(L.Text("还有尚未解决的冲突区块。"));
-        var body = Encoding.UTF8.GetBytes(Preview());
-        return _bom ? [.. Encoding.UTF8.Preamble, .. body] : body;
+        var body = _source.Encode(Preview());
+        return _source.EncodingName == "UTF-8" && _source.Original.AsSpan().StartsWith(Encoding.UTF8.Preamble)
+            ? [.. Encoding.UTF8.Preamble, .. body] : body;
     }
 }

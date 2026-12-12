@@ -7,7 +7,8 @@ public enum SourceEncoding { NotSource, Ascii, Utf8, Legacy, Unknown }
 public sealed record ImportFile(string Path, SimpleFileKind Kind, SourceEncoding Encoding, long Size, DateTime Modified,
     string? ExistingEncoding)
 {
-    public bool IsRule => System.IO.Path.GetFileName(Path) is ".gitignore" or ".gitattributes";
+    public bool IsRule => Kind is not (SimpleFileKind.Output or SimpleFileKind.Sensitive) &&
+        System.IO.Path.GetFileName(Path) is ".gitignore" or ".gitattributes";
     public bool Suggested => IsRule || Kind == SimpleFileKind.Project ||
         Kind == SimpleFileKind.Other && System.IO.Path.GetExtension(Path).ToLowerInvariant() is ".md" or ".txt" or ".rst";
 }
@@ -24,8 +25,7 @@ public sealed record ImportRules(string[] Shared, string[] Local, string[] Attri
 public sealed partial class ProjectImport
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private static readonly Encoding Gbk = CodePagesEncodingProvider.Instance.GetEncoding(936,
-        EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
+    private static readonly Encoding Gbk = SourceEncodingTools.Gbk;
     public string Root { get; }
     public SimpleProject Project { get; }
     public IReadOnlyList<ImportFile> Files { get; }
@@ -33,7 +33,7 @@ public sealed partial class ProjectImport
     public string Name { get; }
     public string Email { get; }
     public const string Keep = "";
-    public string SuggestedEncoding => Files.Any(f => f.Encoding == SourceEncoding.Legacy && f.ExistingEncoding == null)
+    public string SuggestedEncoding => Files.Any(f => f.Suggested && f.Encoding == SourceEncoding.Legacy && f.ExistingEncoding == null)
         ? "GB2312" : Keep;
 
     private ProjectImport(string root, SimpleProject project, IReadOnlyList<ImportFile> files, int skipped,
@@ -163,7 +163,7 @@ public sealed partial class ProjectImport
         byte[] buffer = new byte[(int)Math.Min(8192, file.Size)];
         using var input = File.OpenRead(path);
         input.ReadExactly(buffer);
-        var decoder = codec is "GB2312" or "GBK" || codec == Keep && file.Encoding == SourceEncoding.Legacy ? Gbk : Utf8;
+        var decoder = SourceEncodingTools.Legacy(codec) || codec == Keep && file.Encoding == SourceEncoding.Legacy ? Gbk : Utf8;
         var chars = new char[decoder.GetMaxCharCount(buffer.Length)];
         int n = decoder.GetDecoder().GetChars(buffer, chars, file.Size == buffer.Length);
         var lines = new string(chars, 0, n).TrimStart('\uFEFF').ReplaceLineEndings("\n").Split('\n');
@@ -196,12 +196,12 @@ public sealed partial class ProjectImport
         }
         if (options.Encoding != Keep)
         {
-            var legacyFolders = Files.Where(f => f.Encoding == SourceEncoding.Legacy && f.ExistingEncoding == null)
+            var legacyFolders = Files.Where(f => selected.Contains(f.Path) && f.Encoding == SourceEncoding.Legacy && f.ExistingEncoding == null)
                 .Select(f => Path.GetDirectoryName(f.Path)).ToHashSet();
             var sources = Files.Where(f => IsSource(f.Path));
-            foreach (var group in sources.GroupBy(f => (Folder: Path.GetDirectoryName(f.Path), Ext: Path.GetExtension(f.Path))))
+            foreach (var group in sources.GroupBy(f => (Folder: Path.GetDirectoryName(f.Path), Ext: Path.GetExtension(f.Path).ToLowerInvariant())))
             {
-                var eligible = group.Where(f => f.Kind != SimpleFileKind.Sensitive && f.ExistingEncoding == null && (options.AllSources ||
+                var eligible = group.Where(f => selected.Contains(f.Path) && f.Kind != SimpleFileKind.Sensitive && f.ExistingEncoding == null && (options.AllSources ||
                     f.Encoding == SourceEncoding.Legacy || (f.Encoding == SourceEncoding.Ascii && legacyFolders.Contains(group.Key.Folder)))).ToArray();
                 if (eligible.Length == 0) continue;
                 bool glob = eligible.Length == group.Count();
@@ -209,8 +209,7 @@ public sealed partial class ProjectImport
                 {
                     var pattern = GitRepository.SimpleIgnorePattern(file.Path, glob);
                     // Git attributes require C quoting when a pattern contains spaces.
-                    if (pattern.Contains(' ')) pattern = "\"" + pattern.Replace("\\ ", " ").Replace("\\", "\\\\") + "\"";
-                    attributes.Add(pattern + " text working-tree-encoding=" + options.Encoding);
+                    attributes.Add(AttributeDocument.QuotePattern(pattern) + " text working-tree-encoding=" + options.Encoding);
                 }
             }
         }

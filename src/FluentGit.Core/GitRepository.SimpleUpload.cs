@@ -17,6 +17,7 @@ public sealed class SimpleUpload
     public IReadOnlyList<SimpleVersion> Commits { get; }
     internal string Head { get; }
     internal string? Previous { get; }
+    public bool CreatesBranch => Previous == null;
     internal string Endpoint { get; }
     public string DisplayAddress => Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri) && !uri.IsFile
         ? uri.GetComponents(UriComponents.HostAndPort | UriComponents.Path, UriFormat.SafeUnescaped)
@@ -46,6 +47,14 @@ public sealed partial class GitRepository
     private async Task<(string Endpoint, string? Tip)> SimpleRemoteAsync(string remote, string destination, CancellationToken token)
     {
         string reference = await RemoteBranchRefAsync(remote, destination, token).ConfigureAwait(false);
+        // Simple mode shows remote/branch. A custom refspec may assign that very ref
+        // to a different branch. Never overwrite or track an ambiguous destination.
+        var fetch = await GitProcess.RunAsync(Root, ["config", "--get-all", $"remote.{remote}.fetch"], token).ConfigureAwait(false);
+        var specs = Lines(fetch.Output);
+        var mapping = specs.Length == 1 ? specs[0].TrimStart('+') : "";
+        if (fetch.ExitCode != 0 || (mapping != $"refs/heads/*:refs/remotes/{remote}/*" &&
+            mapping != $"{reference}:refs/remotes/{remote}/{destination}"))
+            throw new InvalidOperationException(L.Text("此远程使用自定义分支映射，请切换到专业模式检查同步目标。"));
         var urls = Lines(await ReadAsync(["remote", "get-url", "--push", "--all", remote], token).ConfigureAwait(false));
         var mirror = await GitProcess.RunAsync(Root, ["config", "--bool", "--get", $"remote.{remote}.mirror"], token).ConfigureAwait(false);
         if (urls.Length != 1 || urls[0] != await RemoteUrlAsync(remote, token).ConfigureAwait(false) ||
@@ -64,13 +73,8 @@ public sealed partial class GitRepository
         var destination = UploadBranch(state, remote);
         var (endpoint, tip) = await SimpleRemoteAsync(remote, destination, token).ConfigureAwait(false);
         if (tip != null && (await GitProcess.RunAsync(Root, ["merge-base", "--is-ancestor", tip, head], token).ConfigureAwait(false)).ExitCode != 0)
-            throw new InvalidOperationException(L.Text("远端有本机没有的版本。请先在专业模式中获取、检查并合并，再上传。本机版本已保留。"));
-        var args = new List<string> { "log", "--topo-order", "-z", "--format=%H%x00%s", head };
-        if (tip != null) args.Add("^" + tip);
-        args.Add("--");
-        var fields = Fields(await ReadAsync(args, token).ConfigureAwait(false));
-        var commits = new List<SimpleVersion>();
-        for (int i = 0; i < fields.Length; i += 2) commits.Add(new(fields[i], fields[i + 1]));
+            throw new InvalidOperationException(L.Text("远程有本机尚未接收的版本。请先点「同步版本」检查。本机版本已保留。"));
+        var commits = await UniqueVersionsAsync(head, tip, token).ConfigureAwait(false);
         return new(remote, endpoint, state.Branch, destination, head, tip, commits);
     }
 

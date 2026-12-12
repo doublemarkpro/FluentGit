@@ -195,39 +195,46 @@ public sealed partial class GitRepository
             if (files.FirstOrDefault(f => f.Path == path)?.OriginalPath is { } oldPath) args.Add(oldPath);
             args.Add(path);
         }
-        return await ReadAsync(args, cancellationToken).ConfigureAwait(false);
+        return await ReadPreviewAsync(args, cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task<string> ReadPreviewAsync(IEnumerable<string> args, CancellationToken token, bool blame = false)
+        => (await GitProcess.PreviewAsync(Root, args, token, blame: blame).ConfigureAwait(false)).Text;
+
     public async Task<string> WorkingDiffAsync(string path, bool staged, CancellationToken cancellationToken = default)
+        => (await WorkingPreviewAsync(path, staged, cancellationToken).ConfigureAwait(false)).Text;
+
+    public async Task<TextPreview> WorkingPreviewAsync(string path, bool staged, CancellationToken cancellationToken = default)
     {
         var status = await StatusAsync(cancellationToken).ConfigureAwait(false);
         var file = status.Files.FirstOrDefault(f => f.Path == path);
         if (!staged && file?.IndexStatus == '?')
         {
-            var result = await GitProcess.RunAsync(Root, ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", "/dev/null", path], cancellationToken).ConfigureAwait(false);
-            return result.ExitCode == 1 ? result.Output : result.EnsureSuccess();
+            return await GitProcess.PreviewAsync(Root, ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", "/dev/null", path],
+                cancellationToken, noIndex: true).ConfigureAwait(false);
         }
         var args = new List<string> { "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--find-renames" };
         if (staged) args.Add("--cached");
         args.Add("--");
         if (file?.OriginalPath is { } oldPath) args.Add(oldPath);
         args.Add(path);
-        return await ReadAsync(args, cancellationToken).ConfigureAwait(false);
+        return await GitProcess.PreviewAsync(Root, args, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<string> BlameAsync(string path, string revision = "HEAD", CancellationToken cancellationToken = default)
-        => ReadAsync(["blame", "--date=short", RefArgument(revision), "--", path], cancellationToken);
+        => ReadPreviewAsync(["blame", "--date=short", RefArgument(revision), "--", path], cancellationToken, blame: true);
 
     public async Task<IReadOnlyList<string>> FilesAtAsync(string revision, CancellationToken cancellationToken = default)
         => Fields(await ReadAsync(["ls-tree", "-r", "-z", "--name-only", RefArgument(revision)], cancellationToken).ConfigureAwait(false));
 
-    public async Task<string> FileTextAsync(string revision, string path, CancellationToken cancellationToken = default)
+    public async Task<string> FileTextAsync(string revision, string path, CancellationToken cancellationToken = default,
+        PreviewEncoding encoding = PreviewEncoding.Auto)
     {
         var blob = $"{RefArgument(revision)}:{path}";
         var size = await ReadAsync(["cat-file", "-s", blob], cancellationToken).ConfigureAwait(false);
         if (long.Parse(size.Trim(), CultureInfo.InvariantCulture) > 2 * 1024 * 1024) return L.Text("文件超过 2 MB，无法预览。");
-        var content = await ReadAsync(["cat-file", "blob", blob], cancellationToken).ConfigureAwait(false);
-        return content.Contains('\0') ? L.Text("二进制文件") : content;
+        var content = await GitProcess.BlobAsync(Root, blob, cancellationToken).ConfigureAwait(false);
+        return content.Contains((byte)0) ? L.Text("二进制文件") : SourceEncodingTools.FileText(content, encoding);
     }
 
     public async Task<byte[]?> ImageBytesAsync(string revision, string path, CancellationToken cancellationToken = default)

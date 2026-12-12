@@ -32,13 +32,13 @@ internal sealed partial class DevelopmentActivityPage
         if (defaultDates)
         {
             DateTime today = DateTime.Today;
-            await SetHeatRangeAsync(new(today.Year, 1, 1), DateOnly.FromDateTime(today));
+            await SetRangeAsync(new(today.Year, 1, 1), DateOnly.FromDateTime(today));
         }
         else if (!haveLineCounts) await ReloadAsync();
         else Render();
     }
 
-    private async Task SetHeatRangeAsync(DateOnly start, DateOnly end)
+    private async Task SetRangeAsync(DateOnly start, DateOnly end, bool countLines = false)
     {
         defaultDates = false;
         settingDates = true;
@@ -48,11 +48,11 @@ internal sealed partial class DevelopmentActivityPage
             EndPicker.Date = end.ToDateTime(TimeOnly.MinValue);
         }
         finally { settingDates = false; }
-        await ReloadAsync();
+        await ReloadAsync(countLines);
     }
 
     private async void FullYearClicked(object sender, RoutedEventArgs args) =>
-        await SetHeatRangeAsync(new(selectedDay.Year, 1, 1), new(selectedDay.Year, 12, 31));
+        await SetRangeAsync(new(selectedDay.Year, 1, 1), new(selectedDay.Year, 12, 31));
 
     private void PreviousYearClicked(object sender, RoutedEventArgs args) => MoveHeatYear(-1);
     private void NextYearClicked(object sender, RoutedEventArgs args) => MoveHeatYear(1);

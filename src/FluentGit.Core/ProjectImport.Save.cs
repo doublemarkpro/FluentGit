@@ -80,7 +80,7 @@ public sealed partial class ProjectImport
         AppendRules(Path.Combine(directory, AttributeDocument.FileName), rules.Attributes);
     }
 
-    private async Task CheckEncodingAsync(GitRepository scratch, CancellationToken token)
+    private async Task CheckEncodingAsync(GitRepository scratch, IReadOnlySet<string> selected, CancellationToken token)
     {
         var paths = Files.Where(f => IsSource(f.Path)).Select(f => f.Path).ToArray();
         if (paths.Length == 0) return;
@@ -89,7 +89,15 @@ public sealed partial class ProjectImport
         foreach (var file in Files)
         {
             token.ThrowIfCancellationRequested();
-            if (!actual.TryGetValue(file.Path, out var code) || code is "UNSPECIFIED" or "UNSET") continue;
+            if (!actual.TryGetValue(file.Path, out var code)) continue;
+            if (!selected.Contains(file.Path))
+            {
+                // A folder rule may also match an excluded sibling on case-insensitive filesystems.
+                if (code is not ("UNSPECIFIED" or "UNSET") && code != file.ExistingEncoding)
+                    throw new InvalidOperationException(L.Format($"编码规则会影响未勾选的文件：{file.Path}"));
+                continue;
+            }
+            if (code is "UNSPECIFIED" or "UNSET") continue;
             if (file.ExistingEncoding != null && file.ExistingEncoding != code) throw Changed();
             if (code is not ("UTF-8" or "GBK" or "GB2312" or "CP936")) continue;
             await GitRepository.CheckFileEncodingAsync(new FileInfo(CheckFile(file)), file.Path, code, token).ConfigureAwait(false);
@@ -108,7 +116,7 @@ public sealed partial class ProjectImport
         {
             CheckSelection(options);
             PrepareRules(repo.Root, Rules(options), token);
-            await CheckEncodingAsync(repo, token).ConfigureAwait(false);
+            await CheckEncodingAsync(repo, options.Selected, token).ConfigureAwait(false);
             return true;
         }, token), token);
 
@@ -129,7 +137,7 @@ public sealed partial class ProjectImport
         var repo = await scratch.InitAsync(token).ConfigureAwait(false);
         var rules = Rules(options);
         PrepareRules(repo.Root, rules, token);
-        await CheckEncodingAsync(repo, token).ConfigureAwait(false);
+        await CheckEncodingAsync(repo, options.Selected, token).ConfigureAwait(false);
         var paths = options.Selected.ToHashSet(StringComparer.Ordinal);
         if (rules.Attributes.Length > 0) paths.Add(AttributeDocument.FileName);
         if (rules.Shared.Length > 0) paths.Add(ImportRules.IgnoreName);

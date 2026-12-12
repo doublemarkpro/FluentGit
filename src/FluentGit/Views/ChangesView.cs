@@ -23,12 +23,14 @@ public sealed partial class ChangesView : UserControl
     private CancellationTokenSource? _refreshRequest;
     private CancellationTokenSource? _diffRequest;
     private string? _largePatch;
+    private bool _utf8Patch;
     private string _beforeAmend = "";
     private string? _amendSeed;
     private bool _applyingState;
     private bool _writing;
     private bool _ready;
     private bool _canDiscard;
+    private bool _discardPending;
     private bool _canOpenFile;
     public event EventHandler? RepositoryChanged;
     public bool IsWorking => _writing;
@@ -37,6 +39,18 @@ public sealed partial class ChangesView : UserControl
     {
         InitializeComponent();
         UiText.BindHeaderHeight(HeadingRow);
+        HeadingRow.SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Width < 510 * RecoveryCaption.FontSize / 14;
+            RecoveryCaption.Visibility = Visible(!compact);
+            RecoveryIcon.Visibility = Visible(compact);
+        };
+        MessageHeading.SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Width < (RecentCaption.Text.Length > 6 ? 222 : 146) * RecentCaption.FontSize / 12;
+            RecentCaption.Visibility = Visible(!compact);
+            RecentIcon.Visibility = Visible(compact);
+        };
         _ready = true;
         Preview.SelectionMode = ListViewSelectionMode.Extended;
         UnstagedList.SelectionMode = StagedList.SelectionMode = ListViewSelectionMode.Extended;
@@ -140,6 +154,7 @@ public sealed partial class ChangesView : UserControl
             var snapshot = await repo.SnapshotAsync(request.Token);
             request.Token.ThrowIfCancellationRequested();
             _snapshot = snapshot;
+            RecoveryButton.Visibility = Visible(repo.HasDiscardCopies());
             var oldSelection = _selectedFile;
             var selectedPaths = SelectedFiles().Select(f => f.File.Path).ToHashSet(StringComparer.Ordinal);
             var unstaged = snapshot.Changes.Where(x => x.Unstaged).Select(x => new ChangesFileRow(x, false)).ToList();
@@ -226,8 +241,15 @@ public sealed partial class ChangesView : UserControl
                 await ShowImageComparisonAsync(repo, file, request.Token);
                 return;
             }
-            var patch = await repo.WorkingDiffAsync(file.File.Path, file.Staged, request.Token);
+            var (patch, utf8) = await repo.WorkingPreviewAsync(file.File.Path, file.Staged, request.Token);
             request.Token.ThrowIfCancellationRequested();
+            _utf8Patch = utf8;
+            if (!utf8)
+            {
+                FileSubtitle.Text = L.Text("旧编码预览 · 请按整个文件暂存或撤回") + "  ·  " + file.File.Path;
+                ToolTipService.SetToolTip(FileSubtitle, FileSubtitle.Text);
+            }
+            else ToolTipService.SetToolTip(FileSubtitle, null);
             if (patch.Length > 600_000)
             {
                 _largePatch = patch;
@@ -275,7 +297,7 @@ public sealed partial class ChangesView : UserControl
     {
         _largePatch = null;
         LoadLarge.Visibility = Visibility.Collapsed;
-        _diff = ChangesDiff.Parse(patch);
+        _diff = ChangesDiff.Parse(patch, _utf8Patch);
         if (_diff.Lines.Count == 0)
         {
             EmptyText.Text = L.Text("没有可显示的文本差异");
@@ -478,13 +500,39 @@ public sealed partial class ChangesView : UserControl
     }
     private async Task DiscardAsync(ChangesFileRow row)
     {
-        if (_repository is not { } repo || row.Staged || row.File.Conflict || !_canDiscard) return;
-        var untracked = row.File.IndexStatus == '?';
-        var detail = untracked ? L.Text("此文件未被 Git 跟踪，将从磁盘永久删除。") :
-            L.Text("将把此文件的工作副本恢复为暂存区中的版本。未暂存的更改将丢失。");
-        if (await ConfirmAsync(untracked ? L.Text("删除未跟踪文件？") : L.Text("丢弃未暂存的更改？"),
-            $"{row.File.Path}\n\n{detail}", untracked ? L.Text("永久删除") : L.Text("丢弃更改")) && _repository == repo)
-            await WriteAsync(r => r.DiscardAsync(row.File));
+        if (_repository is not { } repo || row.Staged || row.File.Conflict || !_canDiscard || _discardPending || _writing) return;
+        _discardPending = true;
+        DiscardFile.IsEnabled = false;
+        try
+        {
+            var review = await repo.ReviewDiscardAsync(row.File);
+            if (_repository != repo || _writing || _selectedFile?.File != row.File || !_canDiscard) return;
+            var untracked = row.File.IndexStatus == '?';
+            var detail = untracked ? L.Text("将请求 Windows 把这个未跟踪文件移至回收站。") :
+                L.Text("将把此文件的工作副本恢复为暂存区中的版本。");
+            if (row.File.WorkTreeStatus != 'D')
+                detail += "\n" + L.Text("原文件将在本机「丢弃记录」保留副本，直到手动清理。");
+            if (await ConfirmAsync(untracked ? L.Text("移至回收站？") : L.Text("丢弃未暂存的更改？"),
+                $"{row.File.Path}\n\n{detail}", untracked ? L.Text("移至回收站") : L.Text("丢弃更改")) && _repository == repo)
+                await WriteAsync(r => r.DiscardAsync(review, Recycle));
+        }
+        catch (Exception ex) { if (_repository == repo) ShowError(ex); }
+        finally
+        {
+            _discardPending = false;
+            DiscardFile.IsEnabled = true;
+        }
+    }
+
+    private static void Recycle(string path) => Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
+        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin,
+        Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
+
+    private async void OpenRecoveryClicked(object sender, RoutedEventArgs e)
+    {
+        if (_repository is not { } repo) return;
+        try { await Launcher.LaunchFolderAsync(await Windows.Storage.StorageFolder.GetFolderFromPathAsync(repo.DiscardFolder)); }
+        catch (Exception ex) { if (_repository == repo) ShowError(ex); }
     }
 
     private async void RecentMessagesClicked(object sender, RoutedEventArgs e)
@@ -532,7 +580,7 @@ public sealed partial class ChangesView : UserControl
             var original = await repo.ReadConflictTextAsync(row.File.Path);
             if (_repository != repo || _selectedFile != row) return;
             var file = new ChangesConflict(original);
-            var dialog = new ChangesConflictDialog(XamlRoot, row.File.Path, file);
+            var dialog = new ChangesConflictDialog(XamlRoot, row.File.Path, file) { RequestedTheme = ActualTheme };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && _repository == repo)
                 await WriteAsync(r => r.ResolveTextAsync(row.File.Path, original, file.ResolvedBytes()));
         }
@@ -586,7 +634,7 @@ public sealed partial class ChangesView : UserControl
         if (XamlRoot is null) return false;
         var dialog = new ContentDialog
         {
-            XamlRoot = XamlRoot, Title = title, Content = content,
+            XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = title, Content = content,
             PrimaryButtonText = accept, CloseButtonText = L.Text("取消"), DefaultButton = ContentDialogButton.Close
         };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;

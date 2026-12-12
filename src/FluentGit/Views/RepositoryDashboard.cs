@@ -1,0 +1,257 @@
+using FluentGit.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
+using static FluentGit.Chrome;
+
+namespace FluentGit.Views;
+
+internal sealed class RepositoryDashboard : StackPanel
+{
+    private readonly ComboBox source = new() { ItemsSource = new[] { L.Text("最近打开"), L.Text("统计仓库") }, SelectedIndex = 0 };
+    private readonly ComboBox filter = new()
+    {
+        ItemsSource = new[] { L.Text("全部状态"), L.Text("本地改动"), L.Text("待推送"), L.Text("待接收"), L.Text("有冲突"), L.Text("不可用") },
+        SelectedIndex = 0
+    };
+    private readonly TextBlock progress = Label("", 12, Muted);
+    private readonly StackPanel list = new() { Spacing = 1 };
+    private readonly TextBlock empty = Label("", 14, Muted);
+    private readonly List<Entry> rows = [];
+    private readonly MainWindow window;
+    private readonly RecentRepositories recent;
+    private readonly Action reloadHome;
+    private CancellationTokenSource? loading;
+    private int complete;
+    private int matches;
+
+    internal RepositoryDashboard(MainWindow window, FrameworkElement page, RecentRepositories recent, Action reloadHome)
+    {
+        this.window = window;
+        this.recent = recent;
+        this.reloadHome = reloadHome;
+        Spacing = 8;
+        var header = new Grid { ColumnSpacing = 8, RowSpacing = 5 };
+        header.ColumnDefinitions.Add(StarCol()); header.ColumnDefinitions.Add(AutoCol());
+        header.RowDefinitions.Add(AutoRow()); header.RowDefinitions.Add(AutoRow());
+        var title = Row(10);
+        title.Children.Add(Label(L.Text("仓库状态"), 21, Ink, true));
+        title.Children.Add(progress);
+        Place(header, title);
+        var controls = Row(6);
+        Chrome.Name(source, L.Text("仓库范围"));
+        Chrome.Name(filter, L.Text("筛选仓库状态"));
+        controls.Children.Add(source); controls.Children.Add(filter);
+        controls.Children.Add(IconButton(L.Text("刷新本地状态"), "\uE72C", (_, _) => Refresh()));
+        Place(header, controls, column: 1);
+        header.SizeChanged += (_, args) =>
+        {
+            bool narrow = args.NewSize.Width < 580 * progress.FontSize / 12;
+            Grid.SetRow(controls, narrow ? 1 : 0);
+            Grid.SetColumn(controls, narrow ? 0 : 1);
+            Grid.SetColumnSpan(title, narrow ? 2 : 1);
+            Grid.SetColumnSpan(controls, narrow ? 2 : 1);
+        };
+        Children.Add(header);
+        var hint = Label(L.Text("仅读取本地状态。待推送和待接收与本地上游引用比较，获取时间记录 FluentGit 上次成功获取或拉取的时间。"), 12, Muted);
+        hint.TextWrapping = TextWrapping.Wrap;
+        Children.Add(hint);
+        empty.Margin = new(18, 24, 18, 24);
+        var box = new StackPanel();
+        box.Children.Add(empty); box.Children.Add(list);
+        Children.Add(new Border { Background = Brush(Paper), BorderBrush = Brush(Line), BorderThickness = new(1),
+            CornerRadius = new(10), Child = box });
+
+        source.SelectionChanged += (_, _) => Refresh();
+        filter.SelectionChanged += (_, _) =>
+        {
+            matches = 0;
+            foreach (var row in rows) Filter(row);
+            UpdateProgress();
+        };
+        Loaded += (_, _) => { if (page.Visibility == Visibility.Visible) Refresh(); };
+        Unloaded += (_, _) => loading?.Cancel();
+        page.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+        {
+            if (page.Visibility != Visibility.Visible) loading?.Cancel();
+        });
+    }
+
+    private async void Refresh()
+    {
+        loading?.Cancel();
+        using var request = new CancellationTokenSource();
+        loading = request;
+        var token = request.Token;
+        try
+        {
+            list.Children.Clear();
+            rows.Clear();
+            complete = matches = 0;
+            bool activity = source.SelectedIndex == 1;
+            var settings = window.Settings;
+            var paths = activity ? settings.ActivityGroups().SelectMany(group => group.Select(p => p.Key)).ToArray() : recent.Paths.ToArray();
+            foreach (string path in paths)
+            {
+                string alias = activity ? settings.ActivityRepositories[path].Alias : "";
+                var row = new Entry(path, alias, window, Refresh);
+                if (!activity)
+                {
+                    var menu = new MenuFlyout();
+                    menu.Items.Add(Item(L.Text("从最近列表移除"), () => { recent.Forget(path); reloadHome(); return Task.CompletedTask; }));
+                    var more = IconButton(L.Text("仓库选项"), "\uE712", (_, _) => { });
+                    more.Flyout = menu;
+                    Place(row, more, column: 1);
+                }
+                rows.Add(row);
+                Filter(row);
+                list.Children.Add(row);
+                if (rows.Count % 30 == 0 && rows.Count < paths.Length)
+                    await Task.Delay(1, token);
+                token.ThrowIfCancellationRequested();
+            }
+            UpdateProgress();
+            using var slots = new SemaphoreSlim(4);
+            await Task.WhenAll(rows.Select(async entry =>
+            {
+                await slots.WaitAsync(token);
+                try
+                {
+                    var status = await GitRepository.ReadDashboardAsync(entry.Root, token);
+                    if (token.IsCancellationRequested) return;
+                    entry.Display(status);
+                    complete++;
+                    if (entry.Visibility == Visibility.Visible) matches--;
+                    Filter(entry);
+                    UpdateProgress();
+                }
+                finally { slots.Release(); }
+            }));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested) progress.Text = ex.Message;
+        }
+        finally { if (loading == request) loading = null; }
+    }
+
+    private void Filter(Entry row)
+    {
+        var status = row.Status;
+        bool show = filter.SelectedIndex switch
+        {
+            1 => status is { Changes: > 0 },
+            2 => status is { Ahead: > 0 },
+            3 => status is { Behind: > 0 },
+            4 => status is { Conflicts: > 0 },
+            5 => status?.Error != null,
+            _ => true
+        };
+        if (show) matches++;
+        row.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateProgress()
+    {
+        progress.Text = complete < rows.Count ? L.Format($"读取中 {complete}/{rows.Count}") : $"{matches} / {rows.Count}";
+        empty.Visibility = matches == 0 ? Visibility.Visible : Visibility.Collapsed;
+        empty.Text = complete < rows.Count ? L.Text("正在读取仓库状态…") : rows.Count > 0 ? L.Text("没有符合条件的仓库") :
+            source.SelectedIndex == 1 ? L.Text("请先在提交统计中添加仓库。") : L.Text("打开过的仓库会显示在这里。");
+    }
+
+    private sealed class Entry : Grid
+    {
+        private readonly TextBlock branch = Label("", 12, Green);
+        private readonly TextBlock flags = Label("", 13, Ink, true);
+        private readonly TextBlock fetched = Label("", 12, Muted);
+        private readonly Button open;
+        public string Root { get; }
+        public DashboardStatus? Status { get; private set; }
+
+        public Entry(string path, string alias, MainWindow window, Action refresh)
+        {
+            Root = path;
+            Padding = new(6, 2, 10, 2);
+            ColumnSpacing = 4;
+            ColumnDefinitions.Add(StarCol()); ColumnDefinitions.Add(AutoCol());
+            var content = new Grid { ColumnSpacing = 12, RowSpacing = 3 };
+            content.ColumnDefinitions.Add(StarCol()); content.ColumnDefinitions.Add(StarCol());
+            content.RowDefinitions.Add(AutoRow()); content.RowDefinitions.Add(AutoRow());
+            var location = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
+            location.ColumnDefinitions.Add(AutoCol()); location.ColumnDefinitions.Add(StarCol());
+            Place(location, Icon("\uE8B7", 18, Green));
+            var identity = new StackPanel { Spacing = 2 };
+            var heading = new Grid { ColumnSpacing = 8 };
+            heading.ColumnDefinitions.Add(AutoCol()); heading.ColumnDefinitions.Add(StarCol());
+            string name = alias.Length > 0 ? alias : Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+            var title = Label(name.Length == 0 ? path : name, 14, Ink, true);
+            heading.SizeChanged += (_, e) => title.MaxWidth = e.NewSize.Width * .65;
+            Place(heading, title); Place(heading, branch, column: 1);
+            identity.Children.Add(heading); identity.Children.Add(Label(path, 12, Muted));
+            Place(location, identity, column: 1);
+            Place(content, location);
+            var status = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            flags.TextWrapping = TextWrapping.Wrap;
+            flags.Text = L.Text("正在读取仓库状态…");
+            status.Children.Add(flags); status.Children.Add(fetched);
+            Place(content, status, column: 1);
+            content.SizeChanged += (_, e) =>
+            {
+                bool narrow = e.NewSize.Width < 700 * flags.FontSize / 13;
+                Grid.SetColumnSpan(location, narrow ? 2 : 1);
+                Grid.SetColumn(status, narrow ? 0 : 1);
+                Grid.SetColumnSpan(status, narrow ? 2 : 1);
+                Grid.SetRow(status, narrow ? 1 : 0);
+                status.Margin = narrow ? new(30, 0, 0, 0) : new(0);
+                flags.TextAlignment = fetched.TextAlignment = narrow ? TextAlignment.Left : TextAlignment.Right;
+            };
+            open = new Button { Content = content, Padding = new(12, 8, 12, 8), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            Chrome.Name(open, L.Text("打开 ") + path);
+            ToolTipService.SetToolTip(open, path);
+            open.Click += async (_, _) =>
+            {
+                if (Status?.Error is { } error)
+                {
+                    if (await window.DialogAsync(L.Text("不可用"), error, L.Text("刷新本地状态")) && IsLoaded) refresh();
+                }
+                else await window.OpenAsync(path);
+            };
+            Place(this, open);
+        }
+
+        public void Display(DashboardStatus value)
+        {
+            Status = value;
+            flags.Inlines.Clear();
+            void Flag(string text, string color)
+            {
+                if (flags.Inlines.Count > 0) flags.Inlines.Add(new Run { Text = "   ·   ", Foreground = Brush(Muted) });
+                flags.Inlines.Add(new Run { Text = text, Foreground = Brush(color) });
+            }
+            if (value.Error is { } error)
+            {
+                Flag(L.Text("不可用"), "#913C38");
+                fetched.Text = L.Text("查看详情");
+                ToolTipService.SetToolTip(open, Root + "\n" + error);
+                return;
+            }
+            branch.Text = value.Detached ? "HEAD · " + value.Branch : value.Branch;
+            if (value.Bare) Flag(L.Text("裸仓库"), Muted);
+            if (value.Conflicts > 0) Flag(L.Format($"冲突 {value.Conflicts}"), "#913C38");
+            if (value.Changes > 0) Flag(L.Format($"本地改动 {value.Changes}"), Green);
+            if (value.Ahead > 0) Flag(L.Format($"待推送 {value.Ahead}"), "#7563AD");
+            if (value.Behind > 0) Flag(L.Format($"待接收 {value.Behind}"), "#355E86");
+            if (!value.HasHead) Flag(L.Text("暂无提交"), Muted);
+            else if (value.Detached) Flag(L.Text("分离头指针"), Muted);
+            else if (value.UpstreamMissing) Flag(L.Text("上游不可用"), "#913C38");
+            else if (!value.Bare && value.Upstream == null) Flag(L.Text("未设置上游"), Muted);
+            if (flags.Inlines.Count == 0) Flag(L.Text("无改动"), Muted);
+            fetched.Text = value.LastFetch is { } time ? L.Format($"上次获取 {time.ToLocalTime():yyyy-MM-dd HH:mm}") : L.Text("暂无获取记录");
+            ToolTipService.SetToolTip(open, Root + "\n" + branch.Text + (value.Upstream == null ? "" : " → " + value.Upstream)
+                + "\n" + flags.Text + "\n" + fetched.Text + "\n" + L.Text("未跟踪目录按一项计，冲突单独统计。"));
+        }
+    }
+}

@@ -201,13 +201,13 @@ internal sealed partial class ImportWizard
 
     private void ShowEncoding()
     {
-        var files = project!.Files.Where(f => f.Encoding is SourceEncoding.Ascii or SourceEncoding.Legacy or SourceEncoding.Utf8)
+        var files = project!.Files.Where(f => selected.Contains(f.Path) && f.Encoding is SourceEncoding.Ascii or SourceEncoding.Legacy or SourceEncoding.Utf8)
             .OrderByDescending(f => f.Encoding == SourceEncoding.Legacy).ThenByDescending(f => f.Encoding == SourceEncoding.Utf8).ToArray();
-        body.Children.Add(Wrapped(L.Text("选择文件当前使用的编码，检查预览中的中文。已有编码规则会保留。")));
+        body.Children.Add(Wrapped(L.Text("只检查已勾选的源码。选择文件当前使用的编码，核对中文预览。已有编码规则会保留。")));
         var fields = H.Grid(H.Star(1.4), H.Star());
         fields.ColumnSpacing = 10;
         var scope = new ComboBox { Header = L.Text("应用范围"), HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = new[] { L.Text("仅识别出的旧编码范围"), L.Text("所有源码和头文件") }, SelectedIndex = allSources ? 1 : 0 };
+            ItemsSource = new[] { L.Text("仅识别出的旧编码范围"), L.Text("已选源码和头文件") }, SelectedIndex = allSources ? 1 : 0 };
         Place(fields, scope);
         string[] encodings = [ProjectImport.Keep, "GB2312", "GBK", "UTF-8"];
         var select = new ComboBox { Header = L.Text("当前编码"), HorizontalAlignment = HorizontalAlignment.Stretch,

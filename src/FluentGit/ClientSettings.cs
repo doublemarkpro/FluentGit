@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace FluentGit;
 
-internal sealed record ActivityRepository(string Alias, bool Selected, int Color, string? HighlightColor = null);
+internal sealed record ActivityRepository(string Alias, bool Selected, int Color, string? HighlightColor = null, string Group = "");
+internal sealed record RecoveryOrigin(string RecoveryBranch, string OriginalBranch);
 
 internal sealed class ClientSettings
 {
@@ -17,11 +18,14 @@ internal sealed class ClientSettings
     public double DiffFontSize { get; set; } = 12;
     public bool VerticalTabs { get; set; }
     public HashSet<string> SimpleRepositories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, RecoveryOrigin> RecoveryOrigins { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public int Zoom { get; set; } = 100;
     public bool PollNotifications { get; set; }
     public bool TraceGit { get; set; }
     public bool? IncludePreviewUpdates { get; set; }
     public Dictionary<string, ActivityRepository> ActivityRepositories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> HiddenActivityRepositories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool DeduplicateActivity { get; set; } = true;
     public Dictionary<string, List<string>> Workspaces { get; set; } = [];
     public Dictionary<string, string[]> Collapsed { get; set; } = [];
     public Dictionary<string, string[]> PinnedRefs { get; set; } = [];
@@ -35,7 +39,9 @@ internal sealed class ClientSettings
         {
             var s = JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(FileName)) ?? new();
             s.ActivityRepositories = new(s.ActivityRepositories ?? [], StringComparer.OrdinalIgnoreCase);
+            s.HiddenActivityRepositories = new(s.HiddenActivityRepositories ?? [], StringComparer.OrdinalIgnoreCase);
             s.SimpleRepositories = new(s.SimpleRepositories ?? [], StringComparer.OrdinalIgnoreCase);
+            s.RecoveryOrigins = new(s.RecoveryOrigins ?? [], StringComparer.OrdinalIgnoreCase);
             s.Zoom = Math.Clamp(s.Zoom, 70, 160); s.Workspaces ??= []; s.Collapsed ??= []; s.PinnedRefs ??= [];
             return s;
         }
@@ -47,5 +53,44 @@ internal sealed class ClientSettings
         var temp = Path.Combine(Folder, Path.GetRandomFileName());
         File.WriteAllText(temp, JsonSerializer.Serialize(this));
         try { File.Move(temp, FileName, true); } finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    internal void RemoveActivityRepository(string path)
+    {
+        ActivityRepositories.Remove(path);
+        // Opening a tab or listing a recent repository must not reverse an explicit removal.
+        HiddenActivityRepositories.Add(path);
+    }
+
+    internal void AddActivityRepository(string path)
+    {
+        HiddenActivityRepositories.Remove(path);
+        ActivityRepositories[path] = ActivityRepositories.TryGetValue(path, out var item)
+            ? item with { Selected = true } : new("", true, ActivityRepositories.Values.Select(r => r.Color).DefaultIfEmpty(-1).Max() + 1);
+    }
+
+    internal void RelinkActivityRepository(string path, string replacement)
+    {
+        if (StringComparer.OrdinalIgnoreCase.Equals(path, replacement)) return;
+        if (ActivityRepositories.ContainsKey(replacement))
+            throw new InvalidOperationException(L.Text("该仓库已在统计列表中，请选择其他目录。"));
+        var next = ActivityRepositories.ToDictionary(p => ActivityRepositories.Comparer.Equals(p.Key, path) ? replacement : p.Key,
+            p => p.Value, StringComparer.OrdinalIgnoreCase);
+        HiddenActivityRepositories.Add(path);
+        HiddenActivityRepositories.Remove(replacement);
+        ActivityRepositories = next;
+    }
+
+    internal IEnumerable<IGrouping<string, KeyValuePair<string, ActivityRepository>>> ActivityGroups() =>
+        ActivityRepositories.GroupBy(p => p.Value.Group ?? "", StringComparer.OrdinalIgnoreCase);
+
+    internal void MoveActivityRepository(string source, string target, bool after)
+    {
+        if (ActivityRepositories.Comparer.Equals(source, target) || !ActivityRepositories.TryGetValue(source, out var item)
+            || !ActivityRepositories.TryGetValue(target, out var other)) return;
+        var order = ActivityGroups().SelectMany(g => g).Where(p => !ActivityRepositories.Comparer.Equals(source, p.Key)).ToList();
+        int at = order.FindIndex(p => ActivityRepositories.Comparer.Equals(target, p.Key));
+        order.Insert(at + (after ? 1 : 0), new(source, item with { Group = other.Group }));
+        ActivityRepositories = order.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
     }
 }

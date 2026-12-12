@@ -11,7 +11,7 @@ internal sealed partial class SimpleModeView : Grid
     private readonly MainWindow window;
     private readonly GitRepository repo;
     private readonly Func<string, Func<Task>, Task> mutate;
-    private readonly Func<Task> addRemote, refresh;
+    private readonly Func<Task> addRemote, refresh, professional;
     private readonly Grid navigation = H.Grid(H.Auto, H.Star(), H.Auto);
     private readonly Border body = new();
     private RepositorySnapshot? state;
@@ -20,17 +20,20 @@ internal sealed partial class SimpleModeView : Grid
     private int generation;
     private CancellationTokenSource? preview;
     private string? receipt;
+    private Action<double>? fitNavigation;
 
     internal SimpleModeView(MainWindow window, GitRepository repo, Func<string, Func<Task>, Task> mutate,
-        Func<Task> addRemote, Func<Task> refresh)
+        Func<Task> addRemote, Func<Task> refresh, Func<Task> professional)
     {
         this.window = window;
         this.repo = repo;
         this.mutate = mutate;
         this.addRemote = addRemote;
         this.refresh = refresh;
+        this.professional = professional;
         Background = Brush(CanvasColor);
         navigation.ColumnSpacing = 8;
+        navigation.SizeChanged += (_, e) => fitNavigation?.Invoke(e.NewSize.Width);
         Padding = new(14, 7, 14, 14);
         RowSpacing = 8;
         H.Rows(this, H.Auto, H.Star());
@@ -79,11 +82,14 @@ internal sealed partial class SimpleModeView : Grid
         var id = generation;
         body.Child = null;
         navigation.Children.Clear();
+        fitNavigation = null;
         var choices = Row(8);
+        var lessFrequent = new List<Button>();
         void Link(string key, string title, string glyph)
         {
             bool active = tab == key;
             var link = ActionButton(title, glyph, () => NavigateAsync(key), active);
+            if (!active) lessFrequent.Insert(0, link);
             choices.Children.Add(new Border
             {
                 Child = link,
@@ -98,9 +104,19 @@ internal sealed partial class SimpleModeView : Grid
         Link("attributes", L.Text("文件属性"), "\uE943");
         Place(navigation, choices);
         var actions = Row(4);
+        var original = ReturnBranch(snapshot);
+        if (original != null)
+        {
+            var back = ActionButton(L.Text("返回原分支"), "\uE72B", () => ReturnAsync(snapshot, original), true);
+            ToolTipService.SetToolTip(back, L.Text("返回原分支") + " · " + original);
+            lessFrequent.Insert(0, back);
+            actions.Children.Add(back);
+        }
         if (remote != null)
         {
-            var destination = Label(remote + " / " + GitRepository.UploadBranch(snapshot, remote), 12, Muted);
+            var branch = snapshot.Branches.FirstOrDefault(b => b.Current && b.UpstreamRemote == remote && !b.UpstreamGone);
+            var status = (branch?.Behind > 0 ? $"  ↓{branch.Behind}" : "") + (branch?.Ahead > 0 ? $"  ↑{branch.Ahead}" : "");
+            var destination = Label(remote + " / " + GitRepository.UploadBranch(snapshot, remote) + status, 12, Muted);
             destination.HorizontalAlignment = HorizontalAlignment.Right;
             ToolTipService.SetToolTip(destination, destination.Text);
             Place(navigation, destination, column: 1);
@@ -113,18 +129,39 @@ internal sealed partial class SimpleModeView : Grid
                 choose.Flyout = menu;
                 actions.Children.Add(choose);
             }
-            var branch = snapshot.Branches.FirstOrDefault(b => b.Current && b.UpstreamRemote == remote && !b.UpstreamGone);
-            if (tab != "history")
-            {
-                var upload = ActionButton(branch?.Ahead > 0 ? L.Format($"{branch.Ahead} 个版本待上传") : L.Text("上传版本"),
-                    "\uE898", () => mutate(L.Text("上传版本"), () => UploadAsync(snapshot, remote)), true);
-                upload.IsEnabled = snapshot.HasHead && !Blocked(snapshot);
-                actions.Children.Add(upload);
-            }
+            string selectedRemote = remote;
+            var sync = ActionButton(L.Text("同步版本"), "\uE895", () => SyncAsync(snapshot, selectedRemote), true);
+            ToolTipService.SetToolTip(sync, L.Text("先检查待接收和待上传的版本，确认后才同步。"));
+            actions.Children.Add(sync);
         }
         else actions.Children.Add(ActionButton(L.Text("添加远程"), "\uE710", addRemote, true));
         actions.Children.Add(IconButton(L.Text("刷新"), "\uE72C", async (_, _) => await refresh()));
         Place(navigation, actions, column: 2);
+        // Measure the localized captions once with their real font metrics. Keep
+        // sync, refresh and the active section visible even on a zoomed window.
+        var sizes = new List<(TextBlock Caption, double Minimum)>();
+        void Fit(double width)
+        {
+            foreach (var (caption, minimum) in sizes)
+                caption.Visibility = width < minimum ? Visibility.Collapsed : Visibility.Visible;
+        }
+        choices.Loaded += (_, _) =>
+        {
+            if (sizes.Count > 0 || !navigation.Children.Contains(choices)) return;
+            var available = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+            choices.Measure(available);
+            actions.Measure(available);
+            double required = choices.DesiredSize.Width + actions.DesiredSize.Width + 2 * navigation.ColumnSpacing + 8;
+            foreach (var button in lessFrequent)
+            {
+                if (button.Content is not Grid content || content.Children.LastOrDefault() is not TextBlock text) continue;
+                ToolTipService.SetToolTip(button, ToolTipService.GetToolTip(button) ?? text.Text);
+                sizes.Add((text, required));
+                required -= text.DesiredSize.Width;
+            }
+            fitNavigation = Fit;
+            Fit(navigation.ActualWidth);
+        };
 
         if (tab == "history") await ShowVersionsAsync(snapshot, id, revision);
         else if (tab == "rules") ShowRules();

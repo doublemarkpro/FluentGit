@@ -26,7 +26,7 @@ public sealed partial class GitRepository
             RefArgument(comparison.LeftHash), RefArgument(comparison.RightHash), "--" };
         if (file.OriginalPath != null) args.Add(file.OriginalPath);
         args.Add(file.Path);
-        return ReadAsync(args, cancellationToken);
+        return ReadPreviewAsync(args, cancellationToken);
     }
 
     private static IReadOnlyList<CommitFile> ParseNameStatus(string output)

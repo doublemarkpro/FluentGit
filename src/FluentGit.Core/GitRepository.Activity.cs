@@ -47,16 +47,16 @@ public sealed partial class GitRepository
 
     internal async Task<List<ActivityCommit>> ActivityCommitsAsync(DateOnly start, DateOnly end, TimeZoneInfo zone, CancellationToken token)
     {
-        var fields = await ActivityFieldsAsync("%ct%x00%H%x00%aN%x00%s", start, end, null, token).ConfigureAwait(false);
+        var fields = await ActivityFieldsAsync("%ct%x00%H%x00%aN%x00%aE%x00%s", start, end, null, token).ConfigureAwait(false);
         var results = new List<ActivityCommit>();
-        for (int i = 0; i < fields.Length; i += 4)
+        for (int i = 0; i < fields.Length; i += 5)
         {
             token.ThrowIfCancellationRequested();
             var timestamp = DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[i], CultureInfo.InvariantCulture));
             var local = TimeZoneInfo.ConvertTime(timestamp, zone);
             var day = DateOnly.FromDateTime(local.DateTime);
             if (day >= start && day <= end)
-                results.Add(new(Root, fields[i + 1], fields[i + 2], fields[i + 3], local));
+                results.Add(new(Root, fields[i + 1], fields[i + 2], fields[i + 4], local) { AuthorEmail = fields[i + 3] });
         }
         return results;
     }

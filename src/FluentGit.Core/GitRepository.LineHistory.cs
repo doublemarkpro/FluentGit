@@ -14,7 +14,7 @@ public sealed partial class GitRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(range.Path);
         var hash = await ResolveCommitAsync(range.Revision, token).ConfigureAwait(false);
         var spec = FormattableString.Invariant($"{range.Start},{range.End}:{range.Path}");
-        var output = await ReadAsync(["log", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%x00%H%x00%an%x00%aI%x00%s%x00",
+        var output = await ReadPreviewAsync(["log", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%x00%H%x00%an%x00%aI%x00%s%x00",
             "-L", spec, hash], token).ConfigureAwait(false);
         var parts = output.Split('\0');
         var history = new List<GitLineHistoryEntry>();

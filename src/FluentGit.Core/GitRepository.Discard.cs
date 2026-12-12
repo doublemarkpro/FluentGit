@@ -1,28 +1,124 @@
+using System.Security.Cryptography;
+
 namespace FluentGit.Core;
+
+public sealed class DiscardReview
+{
+    internal DiscardReview(GitRepository owner, WorkingFile file, string? indexEntry, string? fingerprint)
+        => (Owner, File, IndexEntry, Fingerprint) = (owner, file, indexEntry, fingerprint);
+
+    internal GitRepository Owner { get; }
+    public WorkingFile File { get; }
+    internal string? IndexEntry { get; }
+    internal string? Fingerprint { get; }
+}
 
 public sealed partial class GitRepository
 {
-    public Task DiscardAsync(WorkingFile file, CancellationToken cancellationToken = default)
+    public string DiscardFolder => Path.Combine(_gitDirectory, "fluentgit-discarded");
+
+    public bool HasDiscardCopies()
+    {
+        try
+        {
+            var folder = new DirectoryInfo(DiscardFolder);
+            return folder.Exists && !folder.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                && folder.EnumerateDirectories("2*").Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static InvalidOperationException DiscardChanged() =>
+        new(L.Text("文件内容或暂存版本已改变，未执行丢弃。请刷新后重新确认。"));
+
+    private async Task<string?> DiscardIndexAsync(WorkingFile file, CancellationToken token)
+    {
+        var status = await StatusAsync(token).ConfigureAwait(false);
+        if (!status.Files.Contains(file) || !file.Unstaged || file.Conflict) throw DiscardChanged();
+        var entries = Fields(await ReadAsync(["ls-files", "--stage", "-z", "--", file.Path], token).ConfigureAwait(false));
+        if (file.IndexStatus == '?' && file.WorkTreeStatus == '?')
+        {
+            if (entries.Length != 0) throw DiscardChanged();
+            return null;
+        }
+        if (entries.Length != 1 || !(entries[0].StartsWith("100644 ", StringComparison.Ordinal) ||
+            entries[0].StartsWith("100755 ", StringComparison.Ordinal)) || !entries[0].EndsWith(" 0\t" + file.Path, StringComparison.Ordinal))
+            throw new InvalidOperationException(L.Text("只能还原已暂存版本中存在的普通文件。"));
+        return entries[0];
+    }
+
+    private static FileStream OpenDiscardFile(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    private static async Task<string> FingerprintAsync(Stream file, CancellationToken token) =>
+        Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
+
+    public async Task<DiscardReview> ReviewDiscardAsync(WorkingFile file, CancellationToken token = default)
+    {
+        var entry = await DiscardIndexAsync(file, token).ConfigureAwait(false);
+        var path = RegularWorkTreeFile(file.Path, allowMissing: entry != null);
+        if (!File.Exists(path) && file.WorkTreeStatus == 'D') return new(this, file, entry, null);
+        await using var input = OpenDiscardFile(path);
+        return new(this, file, entry, await FingerprintAsync(input, token).ConfigureAwait(false));
+    }
+
+    // The caller owns the native recycle-bin operation. Headless callers move the
+    // original into local recovery instead. Never fall back to permanent deletion.
+    public Task DiscardAsync(DiscardReview review, Action<string>? recycle = null, CancellationToken cancellationToken = default)
         => WriteAsync(async () =>
         {
-            var status = await StatusAsync(cancellationToken).ConfigureAwait(false);
-            if (!status.Files.Contains(file) || !file.Unstaged || file.Conflict)
-                throw new InvalidOperationException(L.Text("文件状态已经改变。请刷新并重新选择。"));
-            var untracked = file.IndexStatus == '?' && file.WorkTreeStatus == '?';
-            var entries = Fields(await ReadAsync(["ls-files", "--stage", "-z", "--", file.Path], cancellationToken).ConfigureAwait(false));
-            var fullPath = RegularWorkTreeFile(file.Path, allowMissing: !untracked);
-            if (untracked)
+            if (review.Owner != this) throw DiscardChanged();
+            var file = review.File;
+            if (await DiscardIndexAsync(file, cancellationToken).ConfigureAwait(false) != review.IndexEntry)
+                throw DiscardChanged();
+            var path = RegularWorkTreeFile(file.Path, allowMissing: review.Fingerprint == null);
+            var destination = Directory.CreateDirectory(DiscardFolder);
+            if (destination.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException(L.Text("不能将恢复副本保存到链接目录。"));
+            var id = $"{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}";
+            var scratch = Path.Combine(DiscardFolder, ".pending-" + id);
+            try
             {
-                if (entries.Length != 0) throw new InvalidOperationException(L.Text("文件已被跟踪。请刷新并重新选择。"));
+                // Materialize the index with Git's checkout conversions off the live path.
+                // A slow filter or a failed checkout must not overwrite a later editor save.
+                var staged = Path.Combine(scratch, file.Path);
+                if (review.IndexEntry != null)
+                {
+                    await ReadAsync(["checkout-index", "--prefix=" + scratch.Replace('\\', '/') + "/", "--", file.Path],
+                        cancellationToken).ConfigureAwait(false);
+                    if (await DiscardIndexAsync(file, cancellationToken).ConfigureAwait(false) != review.IndexEntry ||
+                        !File.Exists(staged) || File.GetAttributes(staged).HasFlag(FileAttributes.ReparsePoint)) throw DiscardChanged();
+                }
+                RegularWorkTreeFile(file.Path, allowMissing: review.Fingerprint == null);
+                if (review.Fingerprint == null)
+                {
+                    if (Path.Exists(path)) throw DiscardChanged();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.Move(staged, path);
+                    return;
+                }
+                await using var input = OpenDiscardFile(path);
+                if (await FingerprintAsync(input, cancellationToken).ConfigureAwait(false) != review.Fingerprint)
+                    throw DiscardChanged();
                 cancellationToken.ThrowIfCancellationRequested();
-                File.Delete(fullPath);
-                return;
+                var backup = Path.Combine(DiscardFolder, id, file.Path);
+                Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                if (review.IndexEntry != null)
+                    File.Replace(staged, path, backup);
+                else if (recycle == null)
+                    File.Move(path, backup);
+                else
+                {
+                    // Shell recycling may be disabled on removable or network drives.
+                    File.Copy(path, backup);
+                    recycle(path);
+                }
             }
-            // A single regular stage-zero entry excludes submodules, directories and conflicted/deleted index entries.
-            if (entries.Length != 1 || !(entries[0].StartsWith("100644 ", StringComparison.Ordinal) ||
-                entries[0].StartsWith("100755 ", StringComparison.Ordinal)) || !entries[0].EndsWith(" 0\t" + file.Path, StringComparison.Ordinal))
-                throw new InvalidOperationException(L.Text("只能还原已暂存版本中存在的普通文件。"));
-            await ReadAsync(["restore", "--worktree", "--", file.Path], cancellationToken).ConfigureAwait(false);
+            finally
+            {
+                if (Directory.Exists(scratch)) Directory.Delete(scratch, recursive: true);
+            }
         }, cancellationToken);
 
     private string RegularWorkTreeFile(string path, bool allowMissing)

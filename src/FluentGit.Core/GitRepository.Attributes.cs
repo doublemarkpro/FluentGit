@@ -7,16 +7,32 @@ public sealed record AttributeDocument(string Text, bool Exists, bool Bom, strin
 {
     public const string FileName = ".gitattributes";
 
+    internal static string QuotePattern(string escaped) => escaped.Contains(' ')
+        ? "\"" + escaped.Replace("\\ ", " ").Replace("\\", "\\\\") + "\"" : escaped;
+
+    private static string EncodingPattern(string value)
+    {
+        var path = value.Replace('\\', '/');
+        bool wildcard = Path.GetFileName(path).StartsWith("*.", StringComparison.Ordinal);
+        var literal = wildcard ? path.Replace("*.", "file.") : path;
+        if (literal.Split('/').Any(part => part is "" or "." or ".." || part.Equals(".git", StringComparison.OrdinalIgnoreCase)) ||
+            literal.IndexOfAny(['\r', '\n', '\0', ':', '"', '?', '<', '>', '|']) >= 0 ||
+            path.Count(c => c == '*') != (wildcard ? 1 : 0) || Path.GetExtension(literal).Length < 2)
+            throw new ArgumentException(L.Text("请输入文件类型，例如 *.c, *.h 或 Src/*.c。"));
+        string pattern = GitRepository.SimpleIgnorePattern(literal, wildcard);
+        if (wildcard && !path.StartsWith('#') && !path.StartsWith('!')) pattern = pattern[1..];
+        return QuotePattern(pattern);
+    }
+
     // Preserve rules for other attributes, including LFS filters. A later rule overrides
     // only the named attributes. Re-applying a preset replaces our own entry in place.
     public static string WithEncoding(string text, string patterns, string encoding)
     {
         if (encoding is not ("GB2312" or "GBK" or "UTF-8"))
             throw new ArgumentException(L.Text("不支持的编码。"));
-        var names = patterns.Split([',', '，', ';', ' ', '\t'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Distinct(StringComparer.Ordinal).ToArray();
-        if (names.Length == 0 || names.Any(p => !Regex.IsMatch(p, @"\A(?:[\w.-]+/)*\*\.[\w.+-]+\z") ||
-            p.Split('/').Any(part => part is "." or "..")))
+        var names = Regex.Split(patterns.Trim(), @"[,，;；\t]+|(?<=\*\.[\w.+-]+) +")
+            .Select(s => s.Trim()).Where(s => s.Length != 0).Select(EncodingPattern).Distinct(StringComparer.Ordinal).ToArray();
+        if (names.Length == 0)
             throw new ArgumentException(L.Text("请输入文件类型，例如 *.c, *.h 或 Src/*.c。"));
 
         const string marker = "# FluentGit: working-tree-encoding";

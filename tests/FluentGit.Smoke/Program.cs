@@ -9,6 +9,21 @@ internal static partial class Program
         try
         {
             IsolateGit(scratch.FullName);
+            bool full = !args.Any(a => a.EndsWith("-only", StringComparison.Ordinal));
+            if (full || args.Contains("--sync-only") || args.Contains("--phase-only"))
+                await SimpleSyncAsync(scratch.FullName);
+            if (args.Contains("--sync-only")) return;
+            if (full || args.Contains("--phase-only"))
+            {
+                await DashboardAsync(scratch.FullName);
+                await ReportsAsync(scratch.FullName);
+                await FirmwareAsync(scratch.FullName);
+            }
+            if (args.Contains("--phase-only")) return;
+            await DiscardFileAsync(Path.Combine(scratch.FullName, "discard"));
+            if (args.Contains("--discard-only")) return;
+            await LegacyFilesAsync(scratch.FullName);
+            if (args.Contains("--legacy-only")) return;
             await ImportAsync(scratch.FullName);
             if (args.Contains("--import-only")) return;
             await AttributeRulesAsync(scratch.FullName);
@@ -20,7 +35,6 @@ internal static partial class Program
             await MonitorChangesAsync(scratch.FullName);
             await InspectionAcceptance.RunAsync(scratch.FullName, args.Contains("--public-github"));
             await IndexAndHistoryAsync(Path.Combine(scratch.FullName, "中文 工作区"));
-            await DiscardFileAsync(Path.Combine(scratch.FullName, "discard"));
             await MergeAndRemoteAsync(scratch.FullName);
             await InteractiveRebaseAsync(Path.Combine(scratch.FullName, "interactive"));
             await ChangesAcceptance.RunAsync(scratch.FullName);
@@ -133,27 +147,59 @@ internal static partial class Program
         await repo.StageAsync([name]);
         File.WriteAllText(file, "unstaged\n");
         var changed = (await repo.SnapshotAsync()).Changes.Single();
-        await repo.DiscardAsync(changed);
+        var review = await repo.ReviewDiscardAsync(changed);
+        var stamp = File.GetLastWriteTimeUtc(file);
+        File.WriteAllText(file, "new edit\n");
+        File.SetLastWriteTimeUtc(file, stamp);
+        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(review));
+        Check(File.ReadAllText(file) == "new edit\n", "discard refuses same-size, same-timestamp external edits");
+        await repo.StageAsync([name]);
+        File.WriteAllText(file, "unstaged\n");
+        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(review));
+        Check(!repo.HasDiscardCopies() && File.ReadAllText(file) == "unstaged\n",
+            "discard refuses replaced index content even if the worktree and status match");
+        File.WriteAllText(file, "staged\n");
+        await repo.StageAsync([name]);
+        File.WriteAllText(file, "unstaged\n");
+        await repo.DiscardAsync(review);
+        Check(repo.HasDiscardCopies() && File.ReadAllText(Directory.GetFiles(repo.DiscardFolder, "*", SearchOption.AllDirectories).Single()) == "unstaged\n",
+            "discard keeps original worktree bytes outside the index");
         Check(File.ReadAllText(file) == "staged\n" && (await repo.SnapshotAsync()).Changes.Single().Staged, "discard restores from index");
-        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(changed));
+        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(review));
         File.Delete(file);
-        await repo.DiscardAsync((await repo.SnapshotAsync()).Changes.Single());
+        await repo.DiscardAsync(await repo.ReviewDiscardAsync((await repo.SnapshotAsync()).Changes.Single()));
         Check(File.ReadAllText(file) == "staged\n", "restore a missing tracked file");
         File.Delete(file);
         Directory.CreateDirectory(file);
         var inner = Path.Combine(file, "keep.txt");
         File.WriteAllText(inner, "keep");
         var deletion = (await repo.SnapshotAsync()).Changes.Single(f => f.Path == name);
-        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(deletion));
+        await ExpectAsync<InvalidOperationException>(() => repo.ReviewDiscardAsync(deletion));
         Check(File.Exists(inner), "existing directory is never overwritten");
         var temp = Path.Combine(path, "remove.txt");
         File.WriteAllText(temp, "remove");
         var untracked = (await repo.SnapshotAsync()).Changes.Single(f => f.Path == "remove.txt");
+        var pending = await repo.ReviewDiscardAsync(untracked);
+        File.WriteAllText(temp, "second version");
+        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(pending));
+        Check(File.ReadAllText(temp) == "second version", "discard protects untracked files edited during confirmation");
+        pending = await repo.ReviewDiscardAsync(untracked);
         await repo.StageAsync(["remove.txt"]);
-        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(untracked));
+        await ExpectAsync<InvalidOperationException>(() => repo.DiscardAsync(pending));
         await repo.UnstageAsync(["remove.txt"]);
-        await repo.DiscardAsync((await repo.SnapshotAsync()).Changes.Single(f => f.Path == "remove.txt"));
-        Check(!File.Exists(temp) && File.Exists(inner), "discard one selected untracked file");
+        await repo.DiscardAsync(await repo.ReviewDiscardAsync((await repo.SnapshotAsync()).Changes.Single(f => f.Path == "remove.txt")));
+        Check(!File.Exists(temp) && File.Exists(inner) &&
+            File.ReadAllText(Directory.GetFiles(repo.DiscardFolder, "remove.txt", SearchOption.AllDirectories).Single()) == "second version",
+            "discard one selected untracked file with local recovery");
+        var bin = Path.Combine(path, "..", "mock-recycled.txt");
+        File.WriteAllText(temp, "third version");
+        await repo.DiscardAsync(await repo.ReviewDiscardAsync(untracked), original =>
+        {
+            Check(Directory.EnumerateFiles(repo.DiscardFolder, "remove.txt", SearchOption.AllDirectories)
+                .Any(p => File.ReadAllText(p) == "third version"), "backup completes before recycling");
+            File.Move(original, bin);
+        });
+        Check(!File.Exists(temp) && File.ReadAllText(bin) == "third version", "recycle callback receives the reviewed file");
     }
 
     private static async Task IndexAndHistoryAsync(string path)

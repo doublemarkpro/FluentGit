@@ -77,7 +77,9 @@ internal sealed class RepositoryReplay : Grid
             loading = request;
             try
             {
-                var repo = await GitRepository.OpenAsync(root, request.Token);
+                var token = request.Token;
+                var repo = await Task.Run(() => GitRepository.OpenAsync(root, token), token);
+                token.ThrowIfCancellationRequested();
                 var history = await repo.HistoryAsync(take: 12, includeStashes: false, cancellationToken: request.Token);
                 request.Token.ThrowIfCancellationRequested();
                 steps = CommitReplayStep.FromHistory(history);

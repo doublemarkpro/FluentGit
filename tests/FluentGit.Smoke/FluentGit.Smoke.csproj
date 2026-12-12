@@ -8,6 +8,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/FluentGit.Core/FluentGit.Core.csproj" />
     <Compile Include="../../src/FluentGit/Views/ChangesDiff.cs" Link="ChangesDiff.cs" />
+    <Compile Include="../../src/FluentGit/Views/ChangesConflict.cs" Link="ChangesConflict.cs" />
+    <Compile Include="../../src/FluentGit/ClientSettings.cs" Link="ClientSettings.cs" />
     <Compile Include="../../src/FluentGit/Views/SourceHighlighting.cs" Link="SourceHighlighting.cs" />
     <PackageReference Include="TextMateSharp.Grammars" Version="3.0.1" />
   </ItemGroup>

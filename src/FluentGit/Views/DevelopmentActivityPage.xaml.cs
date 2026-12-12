@@ -36,6 +36,9 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     private readonly Dictionary<string, ProjectColors> badges = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, TextBlock> counts = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<ActivityCommit> commits = [];
+    private DevelopmentActivity? activity;
+    private int duplicates;
+    private HashSet<string> authors = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, int> totals = new(StringComparer.OrdinalIgnoreCase);
     private ILookup<DateOnly, ActivityCommit> days = Array.Empty<ActivityCommit>().ToLookup(c => c.Day);
     private CancellationTokenSource? reading;
@@ -65,6 +68,9 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         Chrome.Name(StartPicker, StartLabel.Text); Chrome.Name(EndPicker, EndLabel.Text);
         StartPicker.Language = EndPicker.Language = Culture.Name;
         ConfigureButton(AddButton, "添加仓库"); ConfigureButton(RefreshButton, "刷新");
+        ConfigureButton(FiltersButton, "统计筛选");
+        ConfigureButton(ReportButton, "工作报告");
+        ReportLabel.Text = L.Text("工作报告");
         ConfigureButton(ScanButton, "扫描目录，批量添加仓库");
         ConfigureButton(Previous, "上个月"); ConfigureButton(Next, "下个月");
         StartPicker.Date = DateTime.Today.AddDays(-6); EndPicker.Date = DateTime.Today;
@@ -96,11 +102,13 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         double width = MainPane.ActualWidth;
         if (width <= 0) return;
         double scale = Math.Max(1, StartLabel.FontSize / 13);
-        bool stack = width < 510 * scale;
+        bool stack = width < 680 * scale;
         Grid.SetRow(ViewModes, stack ? 1 : 0); Grid.SetColumn(ViewModes, stack ? 0 : 1);
         Grid.SetColumnSpan(ViewModes, stack ? 2 : 1);
-        StartGroup.Orientation = EndGroup.Orientation = width < 510 * scale ? Orientation.Vertical : Orientation.Horizontal;
-        StartPicker.Width = EndPicker.Width = Math.Clamp((width - 84) / 2, 60, 138 * scale);
+        StartGroup.Orientation = EndGroup.Orientation = stack ? Orientation.Vertical : Orientation.Horizontal;
+        bool compact = width < 535 * scale;
+        ReportLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        StartPicker.Width = EndPicker.Width = Math.Clamp((width - (compact ? 200 : 270)) / 2, 60, 138 * scale);
     }
 
     private static void ConfigureViewButton(ToggleButton button, string title, Symbol icon)
@@ -130,9 +138,10 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         bool added = false;
         foreach (string path in openPaths.Concat(recent))
         {
-            if (Projects.ContainsKey(path)) continue;
+            if (Projects.ContainsKey(path) || window.Settings.HiddenActivityRepositories.Contains(path)) continue;
             bool selected = initial && (openPaths.Contains(path) || openPaths.Count == 0 && !added);
-            Projects.Add(path, new("", selected, Projects.Count));
+            window.Settings.AddActivityRepository(path);
+            Projects[path] = Projects[path] with { Selected = selected };
             added = true;
         }
         if (added) window.Settings.Save();
@@ -177,47 +186,63 @@ internal sealed partial class DevelopmentActivityPage : UserControl
     private void DrawChoices()
     {
         Choices.Children.Clear(); counts.Clear();
-        foreach (var (path, item) in Projects)
+        var groups = window.Settings.ActivityGroups().ToArray();
+        foreach (var group in groups)
         {
-            var row = new Grid { ColumnSpacing = 3 };
-            row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol()); row.ColumnDefinitions.Add(AutoCol());
-            // Keep each row on one line, including repositories with an alias.
-            string name = ProjectName(path);
-            string folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-            string title = folder.Length > 0 && name != folder ? $"{name} · {folder}" : name;
-            var badge = ProjectBadge(path, 13);
-            badge.CanDrag = true;
-            var check = new CheckBox { IsChecked = item.Selected, Content = badge, MinWidth = 0, Margin = new(0, 0, 4, 0),
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-            Chrome.Name(check, name);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(check, path);
-            ToolTipService.SetToolTip(check, title + "\n" + path + "\n" + L.Text("拖动仓库名称到标签栏，或右键打开仓库。"));
-            var menu = new MenuFlyout();
-            menu.Items.Add(Item(L.Text("在标签页中打开仓库"), () => window.OpenAsync(path)));
-            check.ContextFlyout = menu;
-            badge.DragStarting += (_, e) =>
+            if (groups.Length > 1 || group.Key.Length > 0)
             {
-                e.AllowedOperations = DataPackageOperation.Link;
-                e.Data.RequestedOperation = DataPackageOperation.Link;
-                e.Data.SetData(MainWindow.ActivityRepositoryFormat, path);
-            };
-            void ToggleFromName(object sender, RoutedEventArgs args) => check.IsChecked = check.IsChecked != true;
-            badge.Tapped += ToggleFromName;
-            badge.DoubleTapped += ToggleFromName;
-            async void SelectionChanged(object sender, RoutedEventArgs args) => await window.RunAsync(L.Text("统计仓库"), async () =>
-            {
-                Projects[path] = Projects[path] with { Selected = check.IsChecked == true };
-                window.Settings.Save(); await ReloadAsync();
-            });
-            check.Checked += SelectionChanged;
-            check.Unchecked += SelectionChanged;
-            Place(row, check);
-            var edit = IconButton(L.Text("编辑名称和颜色") + " · " + name, "\uE70F",
-                async (_, _) => await window.RunAsync(L.Text("编辑名称和颜色"), () => EditProjectAsync(path)));
-            counts[path] = Label("", 12, Muted); Place(row, counts[path], column: 1);
-            Place(row, edit, column: 2);
-            Choices.Children.Add(row);
+                var heading = Label(group.Key.Length > 0 ? group.Key : L.Text("未分组"), 12, Muted, true);
+                heading.Margin = new(4, 7, 0, 2);
+                Choices.Children.Add(heading);
+            }
+            var paths = group.Select(p => p.Key).ToArray();
+            for (int index = 0; index < paths.Length; index++)
+                DrawChoice(paths[index], index > 0 ? paths[index - 1] : null, index + 1 < paths.Length ? paths[index + 1] : null);
         }
+    }
+
+    private void DrawChoice(string path, string? above, string? below)
+    {
+        var item = Projects[path];
+        var row = new Grid { ColumnSpacing = 3 };
+        row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol()); row.ColumnDefinitions.Add(AutoCol());
+        // Keep each row on one line, including repositories with an alias.
+        string name = ProjectName(path);
+        string folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        string title = folder.Length > 0 && name != folder ? $"{name} · {folder}" : name;
+        var badge = ProjectBadge(path, 13);
+        badge.CanDrag = true;
+        var check = new CheckBox { IsChecked = item.Selected, Content = badge, MinWidth = 0, Margin = new(0, 0, 4, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+        Chrome.Name(check, name);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(check, path);
+        ToolTipService.SetToolTip(check, title + "\n" + path + "\n" + L.Text("拖动名称排序或在标签栏打开，右键管理仓库。"));
+        var menu = new MenuFlyout();
+        menu.Items.Add(Item(L.Text("在标签页中打开仓库"), () => window.OpenAsync(path)));
+        ConfigureProjectActions(row, menu, path, above, below);
+        check.ContextFlyout = menu;
+        badge.DragStarting += (_, e) =>
+        {
+            e.AllowedOperations = DataPackageOperation.Link;
+            e.Data.RequestedOperation = DataPackageOperation.Link;
+            e.Data.SetData(MainWindow.ActivityRepositoryFormat, path);
+        };
+        void ToggleFromName(object sender, RoutedEventArgs args) => check.IsChecked = check.IsChecked != true;
+        badge.Tapped += ToggleFromName;
+        badge.DoubleTapped += ToggleFromName;
+        async void SelectionChanged(object sender, RoutedEventArgs args) => await window.RunAsync(L.Text("统计仓库"), async () =>
+        {
+            Projects[path] = Projects[path] with { Selected = check.IsChecked == true };
+            window.Settings.Save(); await ReloadAsync();
+        });
+        check.Checked += SelectionChanged;
+        check.Unchecked += SelectionChanged;
+        Place(row, check);
+        var edit = IconButton(L.Text("编辑名称和颜色") + " · " + name, "\uE70F",
+            async (_, _) => await window.RunAsync(L.Text("编辑名称和颜色"), () => EditProjectAsync(path)));
+        counts[path] = Label("", 12, Muted); Place(row, counts[path], column: 1);
+        Place(row, edit, column: 2);
+        Choices.Children.Add(row);
     }
 
     private async Task EditProjectAsync(string path)
@@ -227,6 +252,9 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         var body = new StackPanel { Spacing = 8, MinWidth = 250 };
         var location = Label(path, 12, Muted); location.TextWrapping = TextWrapping.Wrap;
         body.Children.Add(location); body.Children.Add(box);
+        var group = new TextBox { Header = L.Text("分组"), Text = Projects[path].Group ?? "", MaxLength = 60,
+            PlaceholderText = L.Text("留空为未分组") };
+        body.Children.Add(group);
         var original = Projects[path];
         var automatic = AutomaticColor(original.Color);
         var color = TryAccent(original.HighlightColor, out var custom) ? custom : automatic;
@@ -253,10 +281,10 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         Preview();
         var controls = Row(); controls.Children.Add(pick); controls.Children.Add(reset);
         body.Children.Add(Label(L.Text("仓库高亮颜色"), 14)); body.Children.Add(controls);
-        if (!await window.DialogAsync(L.Text("编辑名称和颜色"), body, L.Text("保存"))) return;
-        Projects[path] = Projects[path] with { Alias = box.Text.Trim(), HighlightColor = chosen };
+        if (!await window.DialogAsync(L.Text("编辑名称、颜色和分组"), body, L.Text("保存"))) return;
+        Projects[path] = Projects[path] with { Alias = box.Text.Trim(), Group = group.Text.Trim(), HighlightColor = chosen };
         badges.Remove(path);
-        window.Settings.Save(); DrawChoices(); Render();
+        window.Settings.Save(); DrawChoices(); ApplyFilters(); Render();
     }
 
     private async void AddClicked(object sender, RoutedEventArgs args) => await window.RunAsync(L.Text("添加仓库"), async () =>
@@ -268,8 +296,7 @@ internal sealed partial class DevelopmentActivityPage : UserControl
 
     private async Task AddProjectsAsync(IEnumerable<string> paths)
     {
-        foreach (var path in paths)
-            Projects[path] = Projects.TryGetValue(path, out var old) ? old with { Selected = true } : new("", true, Projects.Count);
+        foreach (var path in paths) window.Settings.AddActivityRepository(path);
         window.Settings.Save();
         DrawChoices();
         await ReloadAsync();
@@ -289,7 +316,7 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         if (args.ClickedItem is ActivityListRow row) await window.OpenActivityCommitAsync(row.Commit);
     }
 
-    private async Task ReloadAsync()
+    private async Task ReloadAsync(bool countLines = false)
     {
         reading?.Cancel();
         if (Visibility != Visibility.Visible) return;
@@ -299,9 +326,9 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         {
             var paths = Projects.Where(p => p.Value.Selected).Select(p => p.Key).ToArray();
             var start = Start; var end = End;
-            bool includeLines = view == ActivityView.Heatmap;
+            bool includeLines = countLines || view == ActivityView.Heatmap;
             haveLineCounts = false;
-            commits = []; days = commits.ToLookup(c => c.Day); totals.Clear();
+            activity = null; ApplyFilters();
             string notice = start == null || end == null ? L.Text("请选择开始日期和结束日期。")
                 : end < start ? L.Text("结束日期不能早于开始日期。") : paths.Length == 0 ? L.Text("请选择要统计的仓库。") : "";
             SetNotice(notice); Busy.IsActive = notice.Length == 0;
@@ -313,9 +340,9 @@ internal sealed partial class DevelopmentActivityPage : UserControl
             if (notice.Length != 0) return;
             var data = await DevelopmentActivity.ReadAsync(paths, start!.Value, end!.Value, request.Token, includeLineCounts: includeLines);
             if (request.IsCancellationRequested) return;
-            commits = data.Commits; days = commits.ToLookup(c => c.Day);
+            activity = data;
+            ApplyFilters();
             haveLineCounts = includeLines;
-            totals = commits.CountBy(c => c.Root, StringComparer.OrdinalIgnoreCase).ToDictionary(StringComparer.OrdinalIgnoreCase);
             SetNotice(string.Join("\n", data.Errors.Select(p => ProjectName(p.Key) + " · " + p.Value)));
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -341,7 +368,12 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         CalendarButton.IsChecked = calendar; HeatmapButton.IsChecked = heatmap; TimelineButton.IsChecked = view == ActivityView.Timeline;
         Busy.Visibility = Busy.IsActive ? Visibility.Visible : Visibility.Collapsed;
         int selected = Projects.Values.Count(p => p.Selected);
-        SummaryText.Text = L.Format($"{selected} 个仓库 · {commits.Count} 条提交");
+        ReportButton.IsEnabled = selected > 0 && !Busy.IsActive;
+        SummaryText.Text = L.Format($"{selected} 个仓库 · {commits.Count} 条提交")
+            + (duplicates > 0 ? L.Format($" · 已去重 {duplicates} 条") : "")
+            + (authors.Count > 0 ? L.Format($" · 已选 {authors.Count} 个邮箱") : "");
+        SummaryText.TextTrimming = TextTrimming.CharacterEllipsis;
+        ToolTipService.SetToolTip(SummaryText, SummaryText.Text);
         foreach (var (path, count) in counts)
             count.Text = Projects[path].Selected && !Busy.IsActive ? totals.GetValueOrDefault(path).ToString(Culture) : "";
         CalendarScroll.Visibility = calendar ? Visibility.Visible : Visibility.Collapsed;

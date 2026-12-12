@@ -2,7 +2,21 @@ using System.Text;
 
 namespace FluentGit.Core;
 
-public sealed record GitConflictText(byte[] Original, string IndexEntries, string? MergeWithBase);
+public sealed record GitConflictText(byte[] Original, string IndexEntries, string? MergeWithBase)
+{
+    public string EncodingName { get; init; } = "UTF-8";
+    internal string? Attribute { get; init; }
+    private Encoding Codec => SourceEncodingTools.Legacy(EncodingName) ? SourceEncodingTools.Gbk : SourceEncodingTools.Utf8Strict;
+    public string Decode() => Codec.GetString(Original);
+    public byte[] Encode(string text)
+    {
+        try { return Codec.GetBytes(text); }
+        catch (EncoderFallbackException)
+        {
+            throw new InvalidOperationException(L.Format($"合并结果包含 {EncodingName} 无法保存的字符，请修改后重试。"));
+        }
+    }
+}
 
 public sealed partial class GitRepository
 {
@@ -15,17 +29,30 @@ public sealed partial class GitRepository
         if (!info.Exists || info.Length > 4 * 1024 * 1024)
             throw new InvalidOperationException(L.Text("逐区块编辑支持 4 MB 以内的文本文件。此冲突可以按整个文件解决。"));
         var original = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
-        string text;
-        try { text = new UTF8Encoding(false, true).GetString(original); }
-        catch (DecoderFallbackException) { throw new InvalidOperationException(L.Text("此文件无法作为 UTF-8 文本编辑，可以按整个文件解决。")); }
-        if (text.Contains('\0'))
+        if (original.Contains((byte)0))
             throw new InvalidOperationException(L.Text("二进制冲突可以按整个文件解决。"));
+        var attribute = (await WorkingEncodingsAsync(path + "\0", null, cancellationToken).ConfigureAwait(false))[path];
+        var encoding = attribute is "UNSET" or "UNSPECIFIED"
+            ? System.Text.Unicode.Utf8.IsValid(original) ? "UTF-8" : "GBK" : attribute;
+        if (!SourceEncodingTools.Legacy(encoding) && encoding != "UTF-8")
+            throw new InvalidOperationException(L.Text("无法无损读取此编码，请使用外部工具处理冲突。"));
+        var file = new GitConflictText(original, entries, null) { EncodingName = encoding, Attribute = attribute };
+        string text;
+        try
+        {
+            text = file.Decode();
+            if (!file.Encode(text).AsSpan().SequenceEqual(original)) throw new DecoderFallbackException();
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new InvalidOperationException(L.Text("无法无损读取此编码，请使用外部工具处理冲突。"));
+        }
 
         // Worktrees using the ordinary merge style omit the base section. Build
         // a separate diff3 rendering so the editor can match unmodified sides.
         var generated = !text.Contains("|||||||", StringComparison.Ordinal)
             ? await MergeWithBaseAsync(entries, cancellationToken).ConfigureAwait(false) : null;
-        return new(original, entries, generated);
+        return file with { MergeWithBase = generated };
     }
 
     public Task ResolveTextAsync(string path, GitConflictText expected, byte[] resolved, CancellationToken cancellationToken = default)
@@ -35,11 +62,20 @@ public sealed partial class GitRepository
             var entries = await ReadAsync(["ls-files", "-u", "-z", "--", path], cancellationToken).ConfigureAwait(false);
             if (entries.Length == 0 || entries != expected.IndexEntries)
                 throw new InvalidOperationException(L.Text("冲突的索引状态已经改变。请重新打开冲突编辑器。"));
+            if (expected.Attribute != null &&
+                (await WorkingEncodingsAsync(path + "\0", null, cancellationToken).ConfigureAwait(false))[path] != expected.Attribute)
+                throw AttributeChanged();
             var temp = Path.Combine(Path.GetDirectoryName(fullPath)!, $".fluentgit-{Guid.NewGuid():N}.tmp");
             try
             {
                 await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     await output.WriteAsync(resolved, cancellationToken).ConfigureAwait(false);
+                if (SourceEncodingTools.Legacy(expected.Attribute))
+                {
+                    var probe = Directory.CreateTempSubdirectory("FluentGit-resolution-");
+                    try { await VerifyLegacyFilesAsync(probe.FullName, [(temp, expected.Attribute!)], cancellationToken).ConfigureAwait(false); }
+                    finally { probe.Delete(true); }
+                }
                 await using (var input = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
                 {
                     if (input.Length != expected.Original.Length)
@@ -71,9 +107,9 @@ public sealed partial class GitRepository
 
         // --object-id reads blob objects and prints the merged content with -p.
         // Older Git versions can still edit the two sides available in the worktree.
-        var result = await GitProcess.RunAsync(Root,
+        var result = await GitProcess.RunPreviewAsync(Root,
             ["merge-file", "--object-id", "--diff3", "-p", hashes[2]!, hashes[1]!, hashes[3]!], token).ConfigureAwait(false);
-        return result.ExitCode is > 0 and <= 127 && result.Output.Contains("<<<<<<<", StringComparison.Ordinal)
-            ? result.Output : null;
+        return result.Code is > 0 and <= 127 && result.Output.Text.Contains("<<<<<<<", StringComparison.Ordinal)
+            ? result.Output.Text : null;
     }
 }

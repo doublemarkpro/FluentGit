@@ -71,12 +71,19 @@ internal sealed partial class SimpleModeView
             tab = "history";
             return;
         }
+        await ConfirmUploadAsync(review);
+    }
+
+    private async Task ConfirmUploadAsync(SimpleUpload review)
+    {
         var panel = DialogBody(review.DisplayAddress + "\n" + review.Branch + "  →  " + review.Remote + "/" + review.Destination);
         panel.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
             Text = L.Format($"将上传以下 {review.Commits.Count} 个版本，包含此前尚未上传的记录。")
         });
+        if (review.CreatesBranch)
+            panel.Children.Add(Hint(L.Text("远程没有该分支，上传会在远程创建它。")));
         panel.Children.Add(SummaryList(review.Commits.Select(v => v.Hash[..9] + "   " + v.Subject)));
         if (!await window.DialogAsync(L.Text("确认上传"), panel, L.Text("上传版本"))) return;
         await window.NetworkAsync(L.Text("上传版本"), token => repo.UploadVersionsAsync(review, token));

@@ -54,6 +54,7 @@ public sealed partial class GitRepository
             });
             args.AddRange(["--", remote, source]);
             await ReadAsync(args, cancellationToken).ConfigureAwait(false);
+            RecordSuccessfulFetch();
         }, cancellationToken);
 
     private async Task<string> RemoteBranchRefAsync(string remote, string branch, CancellationToken token)

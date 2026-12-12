@@ -16,6 +16,24 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
 
+## 2.0 development preview
+
+The current source builds `2.0.0-preview.1` and includes the 1.6.1 changes. The download above still points to the 1.6.0 stable release.
+
+| Where to start | What you can do |
+| --- | --- |
+| Simple mode → Sync versions | Review incoming and outgoing versions before you confirm a transfer. |
+| Simple mode → Versions → Recover version | Compare a saved version with the current commit and open a copy or switch to a recovery branch. |
+| Repository center → Repository status | Filter recent or activity repositories by changes, outgoing or incoming commits, conflicts and unavailable folders. Counts use local upstream references. The timestamp reflects successful fetches and pulls in FluentGit. |
+| Commit activity → Activity report | Review changes by repository or author for this week, last week, this month, last month or your selected dates. Click a commit to inspect the diff. Markdown and CSV exports include full hashes and author emails. Check these before sharing. |
+| Repository → Firmware release | Prepare or verify a local firmware release folder in either mode. |
+
+![Monthly report grouped by author, with six commits from two sample repositories and line counts for each change](docs/screenshots/report-en.png)
+
+- **Protect local edits.** FluentGit checks the file contents and the index again when you confirm a discard. If either changed, it leaves your work intact and asks you to review it again. Open **Local changes → Discard history** to find the local copies. They remain until you remove them. Copy a file elsewhere to compare it before restoring it.
+- **Read legacy source files.** Choose Auto, UTF-8 or GBK / GB2312 in the file tree to change the preview. Stage or unstage the whole file if the raw patch contains non-UTF-8 bytes. The import wizard generates encoding rules only for selected sources.
+- **Organize commit activity.** Use the pencil to assign groups, drag names to reorder repositories, or right-click to remove or relink a folder. Filter by date range and author email beside the date controls. By default, shared commits and their line counts go to the first selected repository in the list, using the full commit hash. Turn off deduplication to count each folder separately.
+
 ## Import an existing project
 
 Open **Repository center → New repository → Import existing project**. Selecting a repository or a folder inside one offers to open it with its history and branches intact. Choose **Initialize directly** to start an empty repository.
@@ -35,8 +53,18 @@ Click **Simple mode** in the upper-right corner of an open repository. Click it 
 2. **Ignore generated files.** Ignore a new file or select multiple build outputs. Optionally include future files of the same type in the same folders. Remove these local `info/exclude` entries under **Ignore rules**. Files on disk and the shared `.gitignore` stay untouched.
 3. **Save a version.** Review or edit the suggested message, then click **Save version** to create a local Git commit. Other staged changes are preserved. Use pro mode for partially staged files, conflicts or a merge in progress.
 4. **Review and upload.** **Versions** shows commits, files and diffs for the current branch. Choose **Upload** or **Upload after saving** to review the destination and all pending versions before sending them. If the remote has commits missing locally, the upload stops and your local versions stay intact.
+5. **Receive versions.** **Sync versions** fetches the selected branch first. It offers to update a clean working tree when it can fast-forward. When both sides have new commits, switch to pro mode to review and merge them. Canceling the transfer leaves the fetched tracking information in place.
+6. **Recover code.** Choose a commit in **Versions** and click **Recover version** to inspect the differences. The default creates a separate worktree with shared history and leaves your files in place. With a clean working tree, you can also switch this folder to a recovery branch. **Return to branch** takes you back while keeping the new commits you made on the recovery branch.
 
 **Change source encoding in an existing repository.** If only legacy sources use GB2312, enter `Legacy/*.c, Legacy/*.h`, select GB2312, insert the rules and review the affected files. Save `.gitattributes` with the corresponding sources. If earlier commits stored the original bytes, you can renormalize unchanged tracked files and review the staged diff before saving. Teammates also need a Git client that supports [working-tree-encoding](https://git-scm.com/docs/gitattributes#_working_tree_encoding).
+
+## Prepare a firmware release
+
+1. In **Repository → Firmware release**, select HEAD, a tag or a commit, or enter the full commit hash. Provide a release tag and optionally a hardware model.
+2. Select up to 256 previously built files such as BIN, HEX, ELF, MAP and release notes. Each filename must be unique. Choose an output location and click **Export locally**. Existing release folders are preserved.
+3. Keep the artifacts, `manifest.json` and `SHA256SUMS` together. **Verify folder** checks the manifest, file hashes, source commit and local tag. Checksums verify file integrity. Confirm separately that the artifacts came from the selected source.
+
+Building, tagging, pushing and uploading are separate steps. When the fetch and push URLs for `origin` identify the same GitHub project, you can open GitHub’s new release page from the verification result.
 
 ## Features
 

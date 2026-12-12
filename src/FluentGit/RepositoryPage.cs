@@ -116,7 +116,8 @@ internal sealed partial class RepositoryPage : Grid
         workspace.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         if (enabled && simple == null)
         {
-            simple = new SimpleModeView(window, Repository, MutateAsync, AddRemoteAsync, RefreshSafelyAsync);
+            simple = new SimpleModeView(window, Repository, MutateAsync, AddRemoteAsync, RefreshSafelyAsync,
+                () => IsSimple ? ToggleModeAsync() : Task.CompletedTask);
             Place(this, simple);
         }
         if (simple != null) simple.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;

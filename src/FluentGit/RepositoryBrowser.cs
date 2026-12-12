@@ -94,9 +94,17 @@ internal sealed partial class RepositoryBrowser : Grid
         up.IsEnabled = directory.Length > 0; nav.Children.Add(up);
         var dirHistory = IconButton(L.Text("查看当前目录历史"), "\uE81C", async (_,_) => await window.RunAsync(L.Text("目录历史"), () => pathHistory(rev, directory, true)));
         nav.Children.Add(dirHistory); nav.Children.Add(Label("/" + directory, 13, Muted)); Place(content, nav);
-        var fileActions = Row();
+        var fileActions = new Grid { ColumnSpacing = 6 };
+        fileActions.ColumnDefinitions.Add(StarCol());
+        fileActions.ColumnDefinitions.Add(AutoCol());
+        var controls = Row(5);
+        Place(fileActions, controls, column: 1);
+        var encoding = new ComboBox { ItemsSource = new[] { L.Text("自动识别"), "UTF-8", "GBK / GB2312" },
+            SelectedIndex = 0, MinWidth = 0, MaxWidth = 146 };
+        Chrome.Name(encoding, L.Text("预览编码"));
+        ToolTipService.SetToolTip(encoding, L.Text("仅改变当前文件的显示编码，不修改源码。"));
         var location = Label(L.Text("选择文件"), 13, Ink, true);
-        location.MaxWidth = 250; fileActions.Children.Add(location);
+        Place(fileActions, location);
         var list = new ListView { ItemsSource = entries, SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
         var body = new FileCodePreview(); var scroll = ReadingPane(body);
         async Task ShowAsync(bool blame)
@@ -111,14 +119,21 @@ internal sealed partial class RepositoryBrowser : Grid
             try
             {
                 var text = entry.Type == "commit" ? L.Text("此目录引用子模块提交。") : blame
-                    ? await repo.BlameAsync(entry.Path, rev, request.Token) : await repo.FileTextAsync(rev, entry.Path, request.Token);
+                    ? await repo.BlameAsync(entry.Path, rev, request.Token) : await repo.FileTextAsync(rev, entry.Path, request.Token,
+                        (PreviewEncoding)Math.Max(0, encoding.SelectedIndex));
                 request.Token.ThrowIfCancellationRequested();
                 await body.ShowAsync(text, entry.Type == "blob" && !blame ? entry.Path : null, request.Token);
                 request.Token.ThrowIfCancellationRequested();
                 location.Text = entry.Name;
+                ToolTipService.SetToolTip(location, entry.Path);
                 scroll.ChangeView(0, 0, null, true);
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            catch (System.Text.DecoderFallbackException) when (!request.IsCancellationRequested)
+            {
+                await body.ShowAsync(L.Text("当前编码无法显示这个文件，请切换为自动识别或 UTF-8。"), null, request.Token);
+                location.Text = entry.Name;
+            }
             finally { if (previewRead == request) previewRead = null; }
         }
         var showFile = Button(L.Text("内容"), "\uE8A5", async (_, _) => await window.RunAsync(L.Text("读取文件"), () => ShowAsync(false)));
@@ -127,11 +142,30 @@ internal sealed partial class RepositoryBrowser : Grid
         {
             if (list.SelectedItem is TreeEntry e) await window.RunAsync(L.Text("文件历史"), () => pathHistory(rev,e.Path,false));
         });
-        fileActions.Children.Add(showFile); fileActions.Children.Add(showBlame); fileActions.Children.Add(fileHistory);
+        controls.Children.Add(showFile); controls.Children.Add(showBlame); controls.Children.Add(fileHistory);
+        controls.Children.Add(encoding);
+        ToolTipService.SetToolTip(showFile, L.Text("内容"));
+        ToolTipService.SetToolTip(showBlame, L.Text("逐行追溯"));
+        fileActions.SizeChanged += (_, args) =>
+        {
+            bool compact = args.NewSize.Width < 460 * Math.Max(1, location.FontSize / 13);
+            foreach (var button in new[] { showFile, showBlame })
+            {
+                ((StackPanel)button.Content).Children[1].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+                button.Padding = compact ? new(8, 6, 8, 6) : new(12, 6, 12, 6);
+            }
+            encoding.MaxWidth = Math.Clamp(args.NewSize.Width * .35, 80, 146);
+        };
+        encoding.SelectionChanged += async (_, _) =>
+        {
+            if (list.SelectedItem is TreeEntry { Type: "blob" } e && e.Path == selectedFile)
+                await window.RunAsync(L.Text("读取文件"), () => ShowAsync(false));
+        };
         Place(content, fileActions, column: 1);
         list.SelectionChanged += async (_, _) =>
         {
-            fileHistory.IsEnabled = showFile.IsEnabled = showBlame.IsEnabled = list.SelectedItem is TreeEntry { Type: "blob" };
+            encoding.IsEnabled = fileHistory.IsEnabled = showFile.IsEnabled = showBlame.IsEnabled = list.SelectedItem is TreeEntry { Type: "blob" };
+            if (list.SelectedItem is TreeEntry next && selectedFile != next.Path) encoding.SelectedIndex = 0;
             if (list.SelectedItem is TreeEntry { Type: "tree" } folder)
             {
                 directory = folder.Path; selectedFile = null;
@@ -140,7 +174,7 @@ internal sealed partial class RepositoryBrowser : Grid
             else await window.RunAsync(L.Text("读取文件"), () => ShowAsync(false));
         };
         Place(content, list, 1); Place(content, scroll, 1, 1); Place(this, content, 1);
-        fileHistory.IsEnabled = showFile.IsEnabled = showBlame.IsEnabled = false;
+        encoding.IsEnabled = fileHistory.IsEnabled = showFile.IsEnabled = showBlame.IsEnabled = false;
         if (selectedFile is not null) list.SelectedItem = entries.FirstOrDefault(e => e.Path == selectedFile);
     }
 
