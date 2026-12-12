@@ -180,10 +180,10 @@ internal sealed partial class SimpleModeView
             await PreviewAsync(previewHost, choice.Path, token => repo.WorkingDiffAsync(choice.Path, choice.File.Staged, token), ignore);
         }
 
-        void Group(Choice[] items, bool outputs)
+        void Group(Choice[] items, SimpleGroup category)
         {
-            if (outputs && items.Length == 0) return;
-            string name = outputs ? L.Text("编译产物") : L.Text("项目文件");
+            bool outputs = category == SimpleGroup.Build;
+            string name = GroupTitle(category);
             var header = Bar();
             header.ColumnSpacing = 4;
             var all = new CheckBox { MinWidth = 0, Width = 26 };
@@ -194,7 +194,7 @@ internal sealed partial class SimpleModeView
             var caption = Label(name + "  " + items.Length, 13, Ink, true);
             Place(header, caption, column: 1);
             var count = Label("", 12, Muted);
-            var ignorePaths = items.Where(f => f.CanIgnore).Select(f => f.Path).ToArray();
+            var ignorePaths = items.Where(f => f.CanIgnore && f.Kind == SimpleFileKind.Output).Select(f => f.Path).ToArray();
             if (outputs && ignorePaths.Length > 0)
                 Place(header, ActionButton(L.Text("批量忽略"), "\uED1A", () => IgnoreAsync(ignorePaths), true), column: 2);
             else Place(header, count, column: 2);
@@ -267,9 +267,9 @@ internal sealed partial class SimpleModeView
         }
 
         var projectFiles = files.Where(f => f.Kind != SimpleFileKind.Output).ToArray();
-        Group(projectFiles, false);
+        foreach (var group in files.GroupBy(f => GitRepository.FileGroup(f.Path, f.Kind)).OrderBy(g => g.Key))
+            Group(group.ToArray(), group.Key);
         if (files.Length == 0) groups.Children.Add(Hint(L.Text("工作区已是最新，没有待保存的改动。")));
-        Group(files.Where(f => f.Kind == SimpleFileKind.Output).ToArray(), true);
         Update();
         var first = files.FirstOrDefault(f => f.File.Conflict && f.Path == previewPath) ?? files.FirstOrDefault(f => f.File.Conflict)
             ?? files.FirstOrDefault(f => f.Path == previewPath) ?? projectFiles.FirstOrDefault(f => selected.Contains(f.Path))

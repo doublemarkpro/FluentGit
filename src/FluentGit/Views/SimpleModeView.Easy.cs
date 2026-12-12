@@ -49,6 +49,8 @@ internal sealed partial class SimpleModeView
     {
         var content = new StackPanel { Padding = new(14), Spacing = 8 };
         content.Children.Add(Label(file.Path, 14, Ink, true));
+        int remaining = snapshot.Changes.Count(f => f.Conflict);
+        content.Children.Add(Label(L.Format($"待解决的文件还有 {remaining} 个"), 13, Muted));
         if (snapshot.Operation is null or "merge")
         {
             content.Children.Add(Hint(L.Text("双方都修改了这个文件。逐段选择我的版本、对方版本，或直接编辑合并结果。保存前请预览整个文件。")));

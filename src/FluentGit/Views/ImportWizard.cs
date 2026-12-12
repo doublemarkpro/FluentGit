@@ -26,7 +26,8 @@ internal sealed partial class ImportWizard
     private int index;
     private bool busy, saving, closed, shareIgnore = true, allSources;
     private string folder, codec = "", note = "", name = "", email = "";
-    private ImportOptions Options => new(selected.ToHashSet(StringComparer.Ordinal), shareIgnore, codec, allSources);
+    private ImportTemplate? activeTemplate;
+    private ImportOptions Options => new(selected.ToHashSet(StringComparer.Ordinal), shareIgnore, codec, allSources, activeTemplate);
     internal bool Created { get; private set; }
 
     internal ImportWizard(MainWindow window, XamlRoot root, ElementTheme theme, string initial)
@@ -163,6 +164,7 @@ internal sealed partial class ImportWizard
             var scan = await ProjectImport.ScanAsync(path, lifetime.Token);
             if (closed) return;
             project = scan;
+            activeTemplate = null;
             selected.Clear();
             selected.UnionWith(scan.Files.Where(f => f.Suggested).Select(f => f.Path));
             name = scan.Name;

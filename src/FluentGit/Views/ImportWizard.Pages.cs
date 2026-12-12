@@ -61,6 +61,7 @@ internal sealed partial class ImportWizard
                 Detail("\uE943", L.Text("源码编码"), codes, 2, L.Text("查看编码"))));
             if (project.Skipped > 0) info.Children.Add(Wrapped(L.Format($"已跳过 {project.Skipped} 个嵌套仓库、链接或不可用项目。")));
             info.Children.Add(Tip(L.Text("已找到 Git。下一步可调整文件和忽略规则。")));
+            ShowTemplates(info);
             var rescan = new Button { Content = ActionContent(L.Text("重新扫描"), "\uE72C") };
             rescan.Click += async (_, _) => await RunAsync(ScanAsync);
             info.Children.Add(rescan);
@@ -72,6 +73,7 @@ internal sealed partial class ImportWizard
     {
         var files = project!.Files;
         body.Children.Add(Wrapped(L.Text("只保存勾选的文件。展开分组可逐个选择，取消勾选不会删除文件。")));
+        if (activeTemplate != null) body.Children.Add(Tip(L.Format($"已套用「{activeTemplate.Name}」。模板忽略规则只匹配扫描到且未勾选的文件。")));
         var groups = new StackPanel();
         body.Children.Add(H.Card(groups));
         var title = H.Grid(H.Star(), H.Auto);
@@ -250,6 +252,7 @@ internal sealed partial class ImportWizard
         int total = selected.Count + rules.AddedFiles(selected);
         body.Children.Add(Summary(
             Detail("\uE8B7", Path.GetFileName(project.Root), project.Root, 0, L.Text("更换")),
+            Detail("\uE8F1", L.Text("工程模板"), activeTemplate?.Name ?? L.Text("按工程自动识别"), 0),
             Detail("\uE8A5", L.Format($"本次保存 {total} 个文件"), L.Format($"共享忽略规则 {rules.Shared.Length} 条 · 本机排除 {rules.Local.Length} 条"), 1),
             Detail("\uE943", rules.Attributes.Length == 0 ? L.Text("保留原编码") : codec,
                 L.Format($"新增 {rules.Attributes.Length} 条文件属性规则"), 2)));

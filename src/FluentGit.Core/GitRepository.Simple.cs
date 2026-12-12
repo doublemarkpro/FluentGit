@@ -61,6 +61,10 @@ public sealed partial class GitRepository
     private static partial Regex CredentialMarker();
 
     public Task SaveVersionAsync(RepositorySnapshot snapshot, IEnumerable<string> selection, string message, CancellationToken token = default)
+        => SaveVersionCoreAsync(snapshot, selection, message, null, token);
+
+    private Task SaveVersionCoreAsync(RepositorySnapshot snapshot, IEnumerable<string> selection, string message,
+        SimpleSaveReview? review, CancellationToken token)
     {
         var paths = selection.ToHashSet(StringComparer.Ordinal);
         if (paths.Count == 0) throw new ArgumentException(L.Text("请先勾选文件。"));
@@ -80,6 +84,7 @@ public sealed partial class GitRepository
                 original.Count != paths.Count || selected.Any(f => !original.Contains(f) || !SimpleSelectable(f)))
                 throw new InvalidOperationException(L.Text("所选文件已变化或包含部分暂存的改动，请刷新或切换到专业模式。"));
 
+            if (review != null) await VerifySelectionAsync(review, token).ConfigureAwait(false);
             var targets = new HashSet<string>(paths, StringComparer.Ordinal);
             foreach (var file in selected)
                 if ((file.IndexStatus == 'R' || file.WorkTreeStatus == 'R') && file.OriginalPath != null)

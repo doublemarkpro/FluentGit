@@ -16,7 +16,10 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
 
-## What's in the 2.4.0 source build
+## What's in the 2.5.0 source build
+
+- **Simple mode** — Review grouped changes, deletions and warnings before saving. Inspect ignore rules, preview local recovery and review incoming, outgoing and overlapping files before synchronization.
+- **Import templates** — Customize inclusion, exclusion and encoding rules after scanning a project. Use **Tools → Check project encodings** to compare working files with Git attributes and copy suggested rules.
 
 - **Workspace** — Search tabs by path with Ctrl+Shift+A. Right-click to pin, color or close tabs to the right. Bulk close keeps pinned and busy tabs. Each repository remembers sidebar visibility and pane sizes.
 - **Browsing and updates** — Bounded caches for commit pages and file history, 1,000-row history diff pages, resumable downloads in the update dialog, disk checks, installer verification and backups of settings and drafts.

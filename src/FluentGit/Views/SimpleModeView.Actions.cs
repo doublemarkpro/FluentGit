@@ -26,13 +26,8 @@ internal sealed partial class SimpleModeView
         => mutate(L.Text("保存版本"), async () =>
         {
             string[] paths = selection.Select(f => f.Path).ToArray();
-            var warnings = await repo.SimpleWarningsAsync(paths, project);
-            if (warnings.Count > 0)
-            {
-                var review = DialogBody(L.Text("以下文件可能包含凭据、固件或编译产物。保存后它们将进入版本记录，请核对后再继续。"));
-                review.Children.Add(SummaryList(warnings));
-                if (!await window.DialogAsync(L.Text("请检查所选文件"), review, L.Text("仍然保存"))) return;
-            }
+            var review = await Task.Run(() => repo.ReviewSimpleSaveAsync(snapshot, paths, project));
+            if (!await ConfirmSaveAsync(review, note, snapshot.Branch, target)) return;
             var identity = await repo.IdentityAsync();
             if (string.IsNullOrWhiteSpace(identity.Name) || string.IsNullOrWhiteSpace(identity.Email))
             {
@@ -47,7 +42,7 @@ internal sealed partial class SimpleModeView
             // A second edit can leave the Git status code unchanged while a dialog is open.
             if (selection.Any(f => f.LastWrite != File.GetLastWriteTimeUtc(Path.Combine(repo.Root, f.Path))))
                 throw new InvalidOperationException(L.Text("所选文件已变化或包含部分暂存的改动，请刷新或切换到专业模式。"));
-            await repo.SaveVersionAsync(snapshot, paths, note);
+            await repo.SaveReviewedAsync(review, note);
             FlushDraft(clear: true);
             tab = "history";
             selectedVersion = customNote = previewPath = null;
@@ -133,6 +128,7 @@ internal sealed partial class SimpleModeView
         Place(caption, Icon("\uED1A", 15, Green));
         Place(caption, Label(L.Text("本机忽略规则") + "  " + rules.Count, 14, Ink, true), column: 1);
         var commands = Row(4);
+        commands.Children.Add(ActionButton(L.Text("检查文件"), "\uE721", ExplainIgnoreAsync, true));
         commands.Children.Add(ActionButton(L.Text("智能建议"), "\uE946", IgnoreSuggestionsAsync, true));
         commands.Children.Add(ActionButton(L.Text("返回改动"), "\uE72B", () => NavigateAsync("changes"), true));
         Place(caption, commands, column: 2);

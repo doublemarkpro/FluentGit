@@ -152,6 +152,7 @@ internal sealed partial class SimpleModeView : Grid
         var tools = new MenuFlyout();
         tools.Items.Add(Item(L.Text("工程体检…"), () => (Parent as RepositoryPage)?.HealthAsync() ?? Task.CompletedTask));
         tools.Items.Add(Item(L.Text("本地快照…"), () => (Parent as RepositoryPage)?.SnapshotsAsync() ?? Task.CompletedTask));
+        tools.Items.Add(Item(L.Text("撤销中心…"), UndoCenterAsync));
         tools.Items.Add(Item(L.Text("收藏与备注…"), OpenMarksAsync));
         extra.Flyout = tools;
         actions.Children.Add(extra);

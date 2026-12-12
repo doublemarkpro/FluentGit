@@ -14,6 +14,9 @@ internal sealed class ChangesConflictDialog : ContentDialog
     private readonly TextBox _result = CodeBox(false), _preview = CodeBox(true);
     private readonly Expander _basePanel = new() { Header = L.Text("共同基线"), HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _takeBase = new() { Content = L.Text("采用基线") };
+    private readonly Button _next = new() { Content = L.Text("下一处未解决") };
+    private readonly ProgressBar _bar = new();
+    private readonly bool _simple;
     private bool _selecting;
 
     internal ChangesConflictDialog(XamlRoot root, string path, ChangesConflict file, bool simple = false)
@@ -25,13 +28,36 @@ internal sealed class ChangesConflictDialog : ContentDialog
         IsPrimaryButtonEnabled = false;
         Resources["ContentDialogMaxWidth"] = 820d;
         _file = file;
+        _simple = simple;
+        _bar.Maximum = file.Blocks.Count;
         var body = new StackPanel { Spacing = 10, Width = Math.Clamp(root.Size.Width - 120, 300, 730) };
         var name = new TextBlock { Text = path + "  ·  " + file.EncodingName, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         body.Children.Add(name);
+        if (simple)
+        {
+            body.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+                Text = L.Text("先对照共同基线查看两侧改动，再逐段选择或编辑结果，最后预览完整文件并保存。") });
+            body.Children.Add(_bar);
+            _basePanel.IsExpanded = true;
+        }
         var nav = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         for (var i = 0; i < file.Blocks.Count; i++) _blocks.Items.Add(L.Format($"冲突区块 {i + 1}"));
         var previewButton = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = L.Text("预览整个文件") };
         nav.Children.Add(_blocks); nav.Children.Add(_progress); nav.Children.Add(previewButton);
+        if (simple)
+        {
+            nav.Children.Add(_next);
+            _next.Click += (_, _) =>
+            {
+                for (int i = 1; i <= _file.Blocks.Count; i++)
+                {
+                    int index = (_blocks.SelectedIndex + i) % _file.Blocks.Count;
+                    if (_file.Blocks[index].Resolution != null) continue;
+                    _blocks.SelectedIndex = index;
+                    break;
+                }
+            };
+        }
         body.Children.Add(nav);
         body.Children.Add(_editor);
         var sides = new Grid { ColumnSpacing = 8 };
@@ -85,6 +111,7 @@ internal sealed class ChangesConflictDialog : ContentDialog
             _preview.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
             _blocks.IsEnabled = !preview;
             if (preview) _preview.Text = _file.Preview();
+            UpdateProgress();
         };
         _blocks.SelectedIndex = 0;
 
@@ -133,6 +160,11 @@ internal sealed class ChangesConflictDialog : ContentDialog
     {
         var resolved = _file.Blocks.Count(b => b.Resolution is not null);
         _progress.Text = L.Format($"已解决 {resolved} / {_file.Blocks.Count}");
-        IsPrimaryButtonEnabled = resolved == _file.Blocks.Count;
+        _bar.Value = resolved;
+        bool complete = resolved == _file.Blocks.Count;
+        bool preview = _preview.Visibility == Visibility.Visible;
+        _next.IsEnabled = !complete && !preview;
+        IsPrimaryButtonEnabled = complete && (!_simple || preview);
+        if (_simple && complete && !preview) _progress.Text = L.Text("请预览后保存");
     }
 }

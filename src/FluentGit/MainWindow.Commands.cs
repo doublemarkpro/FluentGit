@@ -81,6 +81,7 @@ internal sealed partial class MainWindow
         new(L.Text("工具"), L.Text("文件时间轴…"), FileTimelineAsync, true),
         new(L.Text("工具"), L.Text("分支对比…"), BranchComparisonAsync, true),
         new(L.Text("工具"), L.Text("十六进制对比…"), BinaryCompareAsync),
+        new(L.Text("工具"), L.Text("工程编码检查…"), SurveyEncodingsAsync, true, WorktreeOnly: true, InSimple: true),
         new(L.Text("工具"), L.Text("批量转换编码…"), ConvertEncodingAsync, true, WorktreeOnly: true),
         new(L.Text("工具"), L.Text("工程体检…"), () => current!.HealthAsync(), true, WorktreeOnly: true, StartsSection: true, InSimple: true),
         new(L.Text("工具"), L.Text("本地快照…"), () => current!.SnapshotsAsync(), true, WorktreeOnly: true, InSimple: true),

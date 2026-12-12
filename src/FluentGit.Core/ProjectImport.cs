@@ -13,7 +13,8 @@ public sealed record ImportFile(string Path, SimpleFileKind Kind, SourceEncoding
         Kind == SimpleFileKind.Other && System.IO.Path.GetExtension(Path).ToLowerInvariant() is ".md" or ".txt" or ".rst";
 }
 
-public sealed record ImportOptions(IReadOnlySet<string> Selected, bool ShareIgnore, string Encoding, bool AllSources);
+public sealed record ImportOptions(IReadOnlySet<string> Selected, bool ShareIgnore, string Encoding, bool AllSources,
+    ImportTemplate? Template = null);
 public sealed record ImportRules(string[] Shared, string[] Local, string[] Attributes)
 {
     public const string IgnoreName = ".gitignore";
@@ -194,6 +195,9 @@ public sealed partial class ProjectImport
                 (options.ShareIgnore ? shared : local).Add(pattern);
             }
         }
+        if (options.Template is { } template)
+            foreach (var path in template.IgnoredFiles(Files, selected))
+                (options.ShareIgnore ? shared : local).Add(GitRepository.SimpleIgnorePattern(path, false));
         if (options.Encoding != Keep)
         {
             var legacyFolders = Files.Where(f => selected.Contains(f.Path) && f.Encoding == SourceEncoding.Legacy && f.ExistingEncoding == null)
