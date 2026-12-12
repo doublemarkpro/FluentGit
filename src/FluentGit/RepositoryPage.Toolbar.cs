@@ -55,9 +55,18 @@ internal sealed partial class RepositoryPage
         }
     }
 
+    private readonly ToolButton refreshButton = new();
+
+    internal void UpdateShortcutHints()
+    {
+        ToolTipService.SetToolTip(refreshButton, L.Text("重新读取本地仓库状态（F5）")
+            .Replace("F5", window.Settings.Shortcuts.GetValueOrDefault("F5", "F5")));
+        simple?.UpdateSearchHint();
+    }
+
     private void BuildToolbar()
     {
-        var refresh = new ToolButton();
+        var refresh = refreshButton;
         var more = new ToolButton();
         fetch.Configure(L.Text("获取"), "\uEBD3", FetchSelectedAsync);
         pull.Configure(L.Text("拉取"), "\uE896", () => SyncAsync(false));
@@ -67,7 +76,7 @@ internal sealed partial class RepositoryPage
         refresh.Configure(L.Text("刷新"), "\uE72C", RefreshSafelyAsync);
         more.Configure(L.Text("更多"), "\uE700");
         ToolTipService.SetToolTip(fetch, L.Text("从远程下载提交并更新远程跟踪分支"));
-        ToolTipService.SetToolTip(refresh, L.Text("重新读取本地仓库状态（F5）"));
+        UpdateShortcutHints();
 
         var row = Row(0);
         row.HorizontalAlignment = HorizontalAlignment.Right;

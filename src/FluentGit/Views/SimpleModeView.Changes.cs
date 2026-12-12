@@ -22,6 +22,7 @@ internal sealed partial class SimpleModeView
 
     private static string Status(Choice choice)
     {
+        if (choice.File.Conflict) return L.Text("存在冲突");
         if (!choice.Enabled) return L.Text("专业模式");
         if (choice.Kind == SimpleFileKind.Sensitive) return L.Text("可能含密钥");
         if (choice.Kind == SimpleFileKind.Firmware) return L.Text("固件");
@@ -77,7 +78,8 @@ internal sealed partial class SimpleModeView
         footer.BorderThickness = new(0, 1, 0, 0);
         Place(footer, Icon("\uEA18", 15));
         var blocked = Blocked(snapshot);
-        var guidance = blocked ? L.Text("请先在专业模式中处理当前仓库状态。") :
+        var guidance = snapshot.Changes.Any(c => c.Conflict) ? L.Text("选择冲突文件，逐项核对并合并。") :
+            blocked ? L.Text("请先在专业模式中处理当前仓库状态。") :
             files.Any(f => !f.Enabled) ? L.Text("部分暂存、冲突或嵌套仓库请在专业模式处理。") : L.Text("未勾选的改动会留在工作区");
         var tip = Label(guidance, 12, Muted);
         tip.TextWrapping = TextWrapping.Wrap;
@@ -90,6 +92,8 @@ internal sealed partial class SimpleModeView
         }
         hints.Children.Add(tip);
         Place(footer, hints, column: 1);
+        if (blocked)
+            Place(footer, IconButton(L.Text("切换到专业模式"), "\uE8A7", async (_, _) => await ProfessionalChangesAsync()), column: 2);
         Place(left, footer, 1);
         Place(layout, H.Card(left));
         var right = new Grid { RowSpacing = 10 };
@@ -106,7 +110,12 @@ internal sealed partial class SimpleModeView
         Chrome.Name(note, L.Text("版本说明"));
         bool suggesting = false;
         // TextChanging is synchronous. TextChanged can run after the automatic fill has finished.
-        note.TextChanging += (_, _) => { if (!suggesting) customNote = note.Text; };
+        note.TextChanging += (_, _) =>
+        {
+            if (suggesting || generation != id) return;
+            customNote = note.Text;
+            ScheduleDraft();
+        };
         var simultaneous = new CheckBox { Content = L.Text("保存后上传"), IsEnabled = remote != null, IsChecked = uploadOnSave };
         if (remote == null) ToolTipService.SetToolTip(simultaneous, L.Text("请先添加远程仓库。"));
         var bottom = H.Grid(H.Star(), H.Auto);
@@ -143,6 +152,7 @@ internal sealed partial class SimpleModeView
         Place(title, ActionButton(L.Text("自动填写"), "\uE790", () =>
         {
             customNote = null;
+            FlushDraft(clear: true);
             Update();
             return Task.CompletedTask;
         }, true), column: 1);
@@ -154,6 +164,12 @@ internal sealed partial class SimpleModeView
             if (previewPath != null && backgrounds.TryGetValue(previewPath, out var previous)) previous.Background = null;
             previewPath = choice.Path;
             if (backgrounds.TryGetValue(choice.Path, out var row)) row.Background = Brush(Tint);
+            if (choice.File.Conflict)
+            {
+                preview?.Cancel();
+                previewHost.Child = ConflictGuide(choice.File, snapshot);
+                return;
+            }
             if (!choice.Enabled)
             {
                 preview?.Cancel();
@@ -255,7 +271,8 @@ internal sealed partial class SimpleModeView
         if (files.Length == 0) groups.Children.Add(Hint(L.Text("工作区已是最新，没有待保存的改动。")));
         Group(files.Where(f => f.Kind == SimpleFileKind.Output).ToArray(), true);
         Update();
-        var first = files.FirstOrDefault(f => f.Path == previewPath) ?? projectFiles.FirstOrDefault(f => selected.Contains(f.Path))
+        var first = files.FirstOrDefault(f => f.File.Conflict && f.Path == previewPath) ?? files.FirstOrDefault(f => f.File.Conflict)
+            ?? files.FirstOrDefault(f => f.Path == previewPath) ?? projectFiles.FirstOrDefault(f => selected.Contains(f.Path))
             ?? projectFiles.FirstOrDefault() ?? files.FirstOrDefault();
         if (first != null) await Inspect(first);
         else previewHost.Child = Hint(L.Text("选择文件后可在此查看改动。"));

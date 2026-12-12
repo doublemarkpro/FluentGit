@@ -23,7 +23,7 @@ public sealed record ReportSection(string Name, IReadOnlyList<ActivityCommit> Co
     public string Summary => L.Format($"{Commits.Count} 条提交 · 新增 {Added} 行 · 删除 {Deleted} 行");
 }
 
-// A frozen, filtered result shared by the preview and both export formats.
+// A frozen, filtered result shared by the preview and export formats.
 // Absolute repository paths are used for identity but never included in a report.
 public sealed class ActivityReport
 {
@@ -31,6 +31,14 @@ public sealed class ActivityReport
     public ReportPeriod Period { get; }
     public ReportSection Total { get; }
     public string Scope { get; }
+    public string Cover { get; set; } = "";
+    public bool GroupedProjects { get; set; }
+    public IReadOnlyDictionary<string, string> Groups { get; init; } = new Dictionary<string, string>();
+    public string RenderTemplate(string template) => template.Replace("{period}", Dates)
+        .Replace("{commits}", Total.Commits.Count.ToString(CultureInfo.InvariantCulture))
+        .Replace("{projects}", projects.Count.ToString(CultureInfo.InvariantCulture))
+        .Replace("{added}", Total.Added.ToString(CultureInfo.InvariantCulture))
+        .Replace("{deleted}", Total.Deleted.ToString(CultureInfo.InvariantCulture));
     public string Dates => FormattableString.Invariant($"{Period.Start:yyyy-MM-dd} – {Period.End:yyyy-MM-dd}");
 
     public ActivityReport(ReportPeriod period, IReadOnlyList<ActivityCommit> filteredCommits,
@@ -62,6 +70,11 @@ public sealed class ActivityReport
         if (!byAuthor)
         {
             var byProject = rows.ToLookup(c => c.Root, StringComparer.OrdinalIgnoreCase);
+            if (GroupedProjects)
+                return projects.Keys.GroupBy(root => Groups.TryGetValue(root, out var g) &&
+                        !string.IsNullOrWhiteSpace(g) ? g : L.Text("未分组"), StringComparer.OrdinalIgnoreCase)
+                    .Select(g => new ReportSection(g.Key, g.SelectMany(root => byProject[root])
+                        .OrderByDescending(c => c.Time).ToArray())).ToArray();
             return projects.Select(p => new ReportSection(p.Value, byProject[p.Key].ToArray())).ToArray();
         }
         return rows.GroupBy(c => c.AuthorEmail.Length > 0 ? "email:" + c.AuthorEmail : "name:" + c.Author,
@@ -96,6 +109,9 @@ public sealed class ActivityReport
     private void WriteMarkdown(TextWriter output, IReadOnlyList<ReportSection> sections, CancellationToken token)
     {
         output.WriteLine($"# {Md(Period.Title)} · {Dates}");
+        if (Cover.Length > 0)
+            foreach (var line in Cover.ReplaceLineEndings("\n").Split('\n'))
+                output.WriteLine("\n" + Md(line));
         output.WriteLine();
         output.WriteLine(Total.Summary);
         output.WriteLine();
@@ -125,14 +141,16 @@ public sealed class ActivityReport
     private void WriteCsv(TextWriter output, IReadOnlyList<ReportSection> sections, CancellationToken token)
     {
         output.WriteLine(string.Join(',', L.Text("提交时间"), L.Text("仓库"), L.Text("作者"), L.Text("作者邮箱"),
-            L.Text("提交说明"), L.Text("新增行数"), L.Text("删除行数"), L.Text("哈希")));
+            L.Text("提交说明"), L.Text("新增行数"), L.Text("删除行数"), L.Text("哈希")) +
+            (GroupedProjects ? "," + L.Text("项目组") : ""));
         foreach (var section in sections)
             foreach (var commit in section.Commits)
             {
                 token.ThrowIfCancellationRequested();
                 output.WriteLine(string.Join(',', Csv(Timestamp(commit)), Csv(Project(commit)), Csv(commit.Author),
                     Csv(commit.AuthorEmail), Csv(commit.Subject), commit.AddedLines.ToString(CultureInfo.InvariantCulture),
-                    commit.DeletedLines.ToString(CultureInfo.InvariantCulture), Csv(commit.Hash)));
+                    commit.DeletedLines.ToString(CultureInfo.InvariantCulture), Csv(commit.Hash)) +
+                    (GroupedProjects ? "," + Csv(Groups.GetValueOrDefault(commit.Root, L.Text("未分组"))) : ""));
             }
     }
 

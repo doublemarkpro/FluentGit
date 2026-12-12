@@ -16,22 +16,33 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
 
-## 2.0 development preview
+## What's in the 2.3.0 source build
 
-The current source builds `2.0.0-preview.2`. The download above still points to the 1.6.0 stable release.
+Build the current source to try these features. The download above still points to 1.6.0.
+
+![The WinUI 3 activity dashboard shows 14 days of commits, changed lines and outgoing work from two example repositories](docs/screenshots/insights-en.png)
 
 | Where to start | What you can do |
 | --- | --- |
 | Simple mode → Sync versions | Review incoming and outgoing versions before you confirm a transfer. |
 | Simple mode → Versions | Press `Ctrl+F` to search the current branch by message, author, email, hash or path, including old names. Use **Recover version** to review changes before opening a copy or switching to a recovery branch. |
 | Local changes → Discard history | Search for a saved copy by path and compare it with the current file. Restoring preserves the index and keeps a copy of the file it replaces. |
-| Repository center → Repository status | Filter by name, alias, path or status. Refresh reads local records. **Batch fetch** updates remote-tracking branches for the remotes you select. |
-| Commit activity → Activity report | Review changes by repository or author for this week, last week, this month, last month or your selected dates. Click a commit to inspect the diff. Markdown and CSV exports include full hashes and author emails. Check these before sharing. |
+| Tools → Project health, Local snapshots | Review sync status, encodings, large files and ignore suggestions. Save a snapshot on demand and preview individual files before restoring them. Star versions and keep local notes. |
+| Tools → Search repositories, File timeline, Compare branches | Search by commit metadata, path or changed code. Follow renames, compare two versions of a file, or inspect unique commits and changes on each branch. |
+| Tools → Hex comparison, Batch encoding conversion | Compare raw bytes by offset for two files up to 32 MB each. Preview encoding changes and keep local backups when applying them. |
+| Tools → Commit templates, Customize shortcuts | Edit subject and body templates, then insert them from **Local changes → Templates & history**. Check for conflicting key assignments or restore defaults. |
+| Home → Repository status | Pin favorites and switch between recent repositories, tracked repositories, favorites and project groups. Filter by status, fetch in batches and retry failed items. |
+| Projects → Activity dashboard | Filter by author, review daily, weekly and monthly totals, and see a 14-day trend. Open projects with outgoing commits, no commits in 30 days or local changes observed for at least 7 days. |
+| Projects → Scheduled fetch | Off by default. Select remotes and run once or fetch every 15, 30, 60 or 120 minutes while FluentGit is open and idle. Reselect a remote when its address or branch scope changes. |
+| Commit activity → Activity report | Group by repository, project group or author. Excel includes a summary, commit details and a daily chart. Add a custom introduction and local firmware releases to Markdown and Excel, or export commit details as CSV. Review author emails and full hashes before sharing. |
 | Repository → Firmware release | Generate release notes from a range of commits and verify them alongside your build artifacts. |
+| View → Tasks | Check progress, elapsed time and errors. Cancel or retry supported operations. After unexpected shutdowns, FluentGit offers to restore tabs and saved drafts. |
+| Tools → Back up or migrate a repository, Back up or import settings | Transfer local branches, tags and HEAD in a Git bundle. Restore into a new folder. Settings backups include appearance, shortcuts, templates, workspaces, groups and local paths. Scheduled fetch stays off after import. |
 
 ![Monthly report grouped by author, with six commits from two sample repositories and line counts for each change](docs/screenshots/report-en.png)
 
 - **Protect local edits.** FluentGit rechecks the file and index before discarding or restoring changes. The preview shows up to 32 KB. Restoring writes the entire file with its original encoding. Each worktree keeps its own local copies until you remove them through **Open directory**.
+- **Snapshots and offline backups.** Opt in per repository. Automatic snapshots run while its tab is open and keep the last 20 unencrypted copies. Each holds up to 100 files or 16 MB. Files over 4 MB, deletions, conflicts, ignored files, build artifacts and suspected secrets are skipped. Back up uncommitted work, stashes, submodules, remotes and LFS objects separately from Git bundles.
 - **Batch fetch.** Filter repositories and choose the remotes you want to update. Linked worktrees with the same remote share a single fetch. You can stop the batch and keep completed results. Batch fetch skips merges, pushes, pruning and interactive sign-in. Fetch individually for custom branch mappings or interactive authentication.
 - **Read legacy source files.** Choose Auto, UTF-8 or GBK / GB2312 in the file tree to change the preview. Stage or unstage the whole file if the raw patch contains non-UTF-8 bytes. The import wizard generates encoding rules only for selected sources.
 - **Organize commit activity.** Use the pencil to assign groups, drag names to reorder repositories, or right-click to remove or relink a folder. Filter by date range and author email beside the date controls. By default, shared commits and their line counts go to the first selected repository in the list, using the full commit hash. Turn off deduplication to count each folder separately.
@@ -67,7 +78,9 @@ Click **Simple mode** in the upper-right corner of an open repository. Click it 
 3. Optionally select **Generate release notes**, pick a tag or commit that precedes the source in its history and choose **Preview notes**. This reserves `RELEASE_NOTES.md` for the commits since that starting point, their authors and net file changes between the two versions.
 4. Choose an output location and click **Export locally**. Keep the artifacts, notes, `manifest.json` and `SHA256SUMS` together. **Verify folder** checks the manifest, file hashes, source commit and local tags. Checksums verify file integrity. Confirm separately that the artifacts came from the selected source.
 
-Building, tagging, pushing and uploading are separate steps. When the fetch and push URLs for `origin` identify the same GitHub project, you can open GitHub’s new release page from the verification result.
+To run a trusted local tool, open **Projects → Build project**. Enter one argument per line. Examples cover CMake, IAR, Keil and TI CCS. Install the toolchain separately. Automatic archiving requires a clean working tree before and after the build, an unchanged source commit and fresh output files. Only build trusted projects and keep secrets out of saved arguments.
+
+In **Projects → Firmware library**, find a source commit by version, hardware model or file SHA256. Compare Flash and RAM usage across matching MAP files when the linker provides a supported memory summary. You can also export a ZIP of a selected source revision. When the fetch and push URLs for `origin` identify the same GitHub project, you can open GitHub’s new release page from the verification result.
 
 ## Features
 
@@ -102,11 +115,12 @@ Git LFS and Git-flow require their respective local tools. Git transfers use you
 
 **File → Preferences** offers English and Simplified Chinese. Applying a language change restarts FluentGit and restores your repository tabs. Choose a light, dark or system theme, preview accent colors, and set the font family and size independently for the interface, file tree code and commit diffs.
 
-| Shortcut | Action |
+| Default shortcut | Action |
 | --- | --- |
 | `Ctrl+O` / `Ctrl+L` | Choose a repository folder / enter its path |
 | `Ctrl+P` / `Ctrl+G` | Open Quick launch / jump to a commit or reference in history |
 | `Ctrl+F` | Search versions in simple mode or find commits and working tree diff text in pro mode |
+| `Ctrl+Alt+F` | Search across repositories |
 | `Ctrl+Enter` | Commit staged changes from the commit editor |
 | `Ctrl+W` / `Ctrl+Shift+T` | Close / reopen a repository tab |
 | `F5` | Refresh the current repository |

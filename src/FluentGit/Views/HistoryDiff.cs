@@ -49,7 +49,7 @@ internal static partial class HistoryDiff
     [GeneratedRegex(@"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")]
     private static partial Regex HunkHeader();
 
-    internal static IReadOnlyList<HistoryDiffRow> Parse(string patch, bool split)
+    internal static IReadOnlyList<HistoryDiffRow> Parse(string patch, bool split, bool includeFiles = false)
     {
         var rows = new List<HistoryDiffRow>();
         var removals = new List<(string Number, string Text)>();
@@ -89,7 +89,13 @@ internal static partial class HistoryDiff
         using var reader = new StringReader(patch);
         while (reader.ReadLine() is { } line)
         {
-            if (line.StartsWith("diff --git ", StringComparison.Ordinal)) { Flush(); inside = false; continue; }
+            if (line.StartsWith("diff --git ", StringComparison.Ordinal))
+            {
+                Flush();
+                inside = false;
+                if (includeFiles) rows.Add(Note(line["diff --git ".Length..]));
+                continue;
+            }
             var header = HunkHeader().Match(line);
             if (header.Success)
             {

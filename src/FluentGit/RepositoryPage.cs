@@ -108,6 +108,7 @@ internal sealed partial class RepositoryPage : Grid
         changes.RepositoryChanged += async (_, _) => await window.RunAsync(L.Text("刷新引用"), () => RefreshAsync(reloadView: view != "changes"));
         history.BrowseTreeRequested += async hash => await NavigateAsync("files", hash);
         ApplyMode(!repo.IsBare && window.Settings.SimpleRepositories.Contains(repo.Root));
+        StartSnapshots();
     }
 
     private void ApplyMode(bool enabled)
@@ -145,7 +146,12 @@ internal sealed partial class RepositoryPage : Grid
     }
 
     internal Task RefreshSafelyAsync() => IsWorking ? Task.CompletedTask : window.RunAsync(L.Text("刷新仓库"), () => RefreshAsync(), showProgress: true);
-    internal void StopMonitoring() { monitor.Dispose(); browser.CancelPreview(); simple?.CancelPreview(); }
+    internal void StopMonitoring() { StopSnapshots(); monitor.Dispose(); browser.CancelPreview(); simple?.CancelPreview(); }
+    internal string SavedView => view;
+    internal void RestoreView(string? saved)
+    {
+        if (saved is "changes" && !Repository.IsBare || saved is "files" or "summary" or "reflog") view = saved;
+    }
     internal async Task RefreshIfChangedAsync()
     {
         if (IsWorking) return;
@@ -194,22 +200,22 @@ internal sealed partial class RepositoryPage : Grid
         else
         {
             if (sidebarDirty) { BuildSidebar(); sidebarDirty = false; }
-            if (reloadView) await LoadViewAsync();
+            if (reloadView) await LoadViewAsync(state);
         }
         if (id == refreshId) lastRead = version;
     }
     private Task NavigateAsync(string target, string? reference = null) => window.RunAsync(L.Text("加载视图"), async () =>
     {
-        view = target; revision = reference; UpdateSidebarSelection(); await LoadViewAsync();
+        view = target; revision = reference; window.Checkpoint(); UpdateSidebarSelection(); await LoadViewAsync();
     }, showProgress: true);
-    private async Task LoadViewAsync()
+    private async Task LoadViewAsync(RepositorySnapshot? fresh = null)
     {
         if (view != "files") browser.CancelPreview();
         if (view == "changes")
         {
             panel.Content = changes;
-            if (boundChanges) await changes.RefreshAsync();
-            else { await changes.SetRepositoryAsync(Repository); boundChanges = true; }
+            if (boundChanges) await changes.RefreshAsync(fresh);
+            else { await changes.SetRepositoryAsync(Repository, fresh); boundChanges = true; }
         }
         else if (view == "history")
         {

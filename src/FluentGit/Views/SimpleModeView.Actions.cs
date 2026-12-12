@@ -48,6 +48,7 @@ internal sealed partial class SimpleModeView
             if (selection.Any(f => f.LastWrite != File.GetLastWriteTimeUtc(Path.Combine(repo.Root, f.Path))))
                 throw new InvalidOperationException(L.Text("所选文件已变化或包含部分暂存的改动，请刷新或切换到专业模式。"));
             await repo.SaveVersionAsync(snapshot, paths, note);
+            FlushDraft(clear: true);
             tab = "history";
             selectedVersion = customNote = previewPath = null;
             receipt = L.Text("已保存到本机");
@@ -91,7 +92,10 @@ internal sealed partial class SimpleModeView
         tab = "history";
     }
 
-    private Task IgnoreAsync(string[] paths) => mutate(L.Text("忽略文件"), async () =>
+    private Task IgnoreAsync(string[] paths) => ChooseIgnoreAsync(window, repo, paths, mutate);
+
+    internal static Task ChooseIgnoreAsync(MainWindow window, GitRepository repo, string[] paths,
+        Func<string, Func<Task>, Task> mutate) => mutate(L.Text("忽略文件"), async () =>
     {
         var panel = DialogBody(L.Text("文件会保留在磁盘上。规则只对本机的这个仓库生效，可在「忽略规则」中撤销。"));
         var list = new ListView
@@ -110,9 +114,10 @@ internal sealed partial class SimpleModeView
         string[] Chosen() => list.SelectedItems.Cast<string>().ToArray();
         void ShowPatterns()
         {
-            var rules = Chosen().Select(p => GitRepository.SimpleIgnorePattern(p, true)).Distinct();
-            patterns.Text = sameType.IsChecked == true ? string.Join("\n", rules) : "";
+            var rules = Chosen().Select(p => GitRepository.SimpleIgnorePattern(p, sameType.IsChecked == true)).Distinct();
+            patterns.Text = string.Join("\n", rules);
         }
+        ShowPatterns();
         list.SelectionChanged += (_, _) => ShowPatterns();
         sameType.Click += (_, _) => ShowPatterns();
         if (await window.DialogAsync(L.Text("忽略文件"), panel, L.Text("忽略")) && list.SelectedItems.Count > 0)
@@ -127,7 +132,10 @@ internal sealed partial class SimpleModeView
         var caption = Bar();
         Place(caption, Icon("\uED1A", 15, Green));
         Place(caption, Label(L.Text("本机忽略规则") + "  " + rules.Count, 14, Ink, true), column: 1);
-        Place(caption, ActionButton(L.Text("返回改动"), "\uE72B", () => NavigateAsync("changes"), true), column: 2);
+        var commands = Row(4);
+        commands.Children.Add(ActionButton(L.Text("智能建议"), "\uE946", IgnoreSuggestionsAsync, true));
+        commands.Children.Add(ActionButton(L.Text("返回改动"), "\uE72B", () => NavigateAsync("changes"), true));
+        Place(caption, commands, column: 2);
         Place(card, caption);
         Place(card, Hint(L.Text("这里只显示简易模式添加的规则。取消忽略不会删除文件，也不会改动团队的 .gitignore。")), 1);
         var rows = new StackPanel { Padding = new(8, 0, 18, 8) };

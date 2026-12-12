@@ -13,6 +13,12 @@ internal sealed partial class SimpleModeView
     private TextBox? versionBox;
     private CancellationTokenSource? versionSearch, versionFiles;
 
+    internal void UpdateSearchHint()
+    {
+        if (versionBox is { } search)
+            ToolTipService.SetToolTip(search, search.PlaceholderText + "  ·  " + window.Settings.Shortcuts.GetValueOrDefault("Ctrl+F", "Ctrl+F"));
+    }
+
     internal async Task FocusVersionSearchAsync()
     {
         if (tab != "history") await NavigateAsync("history");
@@ -42,7 +48,7 @@ internal sealed partial class SimpleModeView
             IsEnabled = false
         };
         Chrome.Name(search, L.Text("搜索版本"));
-        ToolTipService.SetToolTip(search, search.PlaceholderText + "  ·  Ctrl+F");
+        UpdateSearchHint();
         Place(left, search, 1);
         var list = new StackPanel { Spacing = 4 };
         var more = new Button { Content = L.Text("加载更多"), Margin = new(6, 2, 6, 4), Visibility = Visibility.Collapsed };
@@ -140,7 +146,12 @@ internal sealed partial class SimpleModeView
             var caption = new StackPanel { Padding = new(12, 9, 12, 8), Spacing = 3 };
             var subject = Label(version.Subject, 14, Ink, true);
             ToolTipService.SetToolTip(subject, (version.Subject + "\n" + version.Body).TrimEnd());
-            caption.Children.Add(subject);
+            var title = H.Grid(H.Star(), H.Auto);
+            Place(title, subject);
+            bool starred = Local.Marks.GetValueOrDefault(version.Hash)?.Starred == true;
+            Place(title, IconButton(L.Text("收藏与备注"), starred ? "\uE735" : "\uE734",
+                async (_, _) => await EditMarkAsync(version)), column: 1);
+            caption.Children.Add(title);
             caption.Children.Add(Label(version.Author + "  ·  " + version.CommitterDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
                 + "  ·  " + FileCount(changed.Count), 12, Muted));
             Place(details, caption);
@@ -149,7 +160,9 @@ internal sealed partial class SimpleModeView
             files.SelectionChanged += async (_, _) =>
             {
                 if (files.SelectedItem is HistoryFileRow file && active == row && id == generation)
-                    await PreviewAsync(diff, file.Path, token => repo.CommitDiffAsync(version.Hash, file.Path, token));
+                    await PreviewAsync(diff, file.Path, token => repo.CommitDiffAsync(version.Hash, file.Path, token),
+                        file.Mark == "D" || Blocked(snapshot) ? null : ActionButton(L.Text("找回此文件"), "\uE7A7",
+                            () => RecoverFileAsync(version.Hash, file.Path), true));
             };
             Place(details, files, 1);
             info.Child = details;
@@ -170,10 +183,16 @@ internal sealed partial class SimpleModeView
         Border Add(GitCommit version, bool outsidePage = false)
         {
             var row = new Border { CornerRadius = new(5) };
+            var mark = Local.Marks.GetValueOrDefault(version.Hash);
+            if (mark != null)
+            {
+                row.BorderBrush = Brush(MarkColor(mark));
+                row.BorderThickness = new(3, 0, 0, 0);
+            }
             var lines = new StackPanel { Spacing = 4, Padding = new(6, 4, 6, 4) };
             var title = H.Grid(H.Star(), H.Auto);
             title.ColumnSpacing = 6;
-            Place(title, Label(version.Subject, 13, Ink, true));
+            Place(title, Label((mark?.Starred == true ? "★  " : "") + version.Subject, 13, Ink, true));
             ToolTipService.SetToolTip(title, version.Subject);
             if (pending != null && !outsidePage)
             {
@@ -186,6 +205,12 @@ internal sealed partial class SimpleModeView
             var metadata = Label(version.CommitterDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + "  ·  " + version.ShortHash, 12, Muted);
             ToolTipService.SetToolTip(metadata, version.Author + " <" + version.Email + ">\n" + version.Hash);
             lines.Children.Add(metadata);
+            if (!string.IsNullOrWhiteSpace(mark?.Note))
+            {
+                var memo = Label(mark.Note, 12, Ink);
+                ToolTipService.SetToolTip(memo, mark.Note);
+                lines.Children.Add(memo);
+            }
             row.Child = Flat(version.Subject, lines, () => window.RunAsync(L.Text("版本记录"), () => Choose(version, row)));
             list.Children.Add(row);
             return row;

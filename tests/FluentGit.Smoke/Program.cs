@@ -10,6 +10,15 @@ internal static partial class Program
         {
             IsolateGit(scratch.FullName);
             bool full = !args.Any(a => a.EndsWith("-only", StringComparison.Ordinal));
+            if (full || args.Contains("--v23-only"))
+            {
+                await EngineeringAsync(scratch.FullName);
+                await EasyAsync(scratch.FullName);
+                await ProfessionalAsync(scratch.FullName);
+                await Workspace23Async(scratch.FullName);
+                await WorkbookAsync(scratch.FullName);
+            }
+            if (args.Contains("--v23-only")) return;
             bool preview = full || args.Contains("--preview-only");
             if (preview || args.Contains("--restore-only"))
                 await DiscardRestoreAsync(scratch.FullName);

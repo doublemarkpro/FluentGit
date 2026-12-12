@@ -15,28 +15,20 @@ internal sealed partial class MainWindow
         internal DateTimeOffset? Finished { get; set; }
         internal string Result { get; set; } = L.Text("进行中");
         internal string? Detail { get; set; }
+        internal CancellationTokenSource? Cancellation { get; set; }
+        internal Func<Task>? Retry { get; set; }
     }
     private readonly List<ActivityEntry> activityLog = [];
     private ActivityEntry StartActivity(string label)
     {
         var entry = new ActivityEntry(label, current?.Name);
         activityLog.Insert(0, entry);
-        if (activityLog.Count > 200) activityLog.RemoveAt(activityLog.Count - 1);
-        return entry;
-    }
-    private Task ActivityAsync()
-    {
-        var log = new StackPanel { Spacing = 9, MinWidth = 370 };
-        foreach (var e in activityLog.Where(e => e.Label != L.Text("操作记录…")))
+        if (activityLog.Count > 200)
         {
-            var block = new StackPanel { Spacing = 2 };
-            block.Children.Add(Label($"{e.Started:HH:mm:ss}    {e.Label}    {e.Result}", 14, Ink, true));
-            var detail = e.Detail ?? (e.Finished is { } end ? L.Format($"{e.Repo}  {(end - e.Started).TotalSeconds:F2} 秒") : e.Repo);
-            if (!string.IsNullOrWhiteSpace(detail)) { var line = Label(detail, 12, Muted); line.TextWrapping = TextWrapping.Wrap; line.IsTextSelectionEnabled = true; block.Children.Add(line); }
-            log.Children.Add(block);
+            var old = activityLog.FindLastIndex(e => e.Finished != null);
+            if (old >= 0) activityLog.RemoveAt(old);
         }
-        if (log.Children.Count == 0) log.Children.Add(Label(L.Text("当前会话暂无操作记录。")));
-        return NoticeAsync(L.Text("操作记录"), new ScrollViewer { Content = log, MaxHeight = 440 });
+        return entry;
     }
 
     private async Task PreferencesAsync()
@@ -168,6 +160,7 @@ internal sealed partial class MainWindow
                 start.ArgumentList.Add((current == null ? -1 : sessions.IndexOf(current)).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 foreach (var session in sessions) start.ArgumentList.Add(session.Repository.Root);
                 using var next = System.Diagnostics.Process.Start(start);
+                EndSession();
                 Application.Current.Exit();
             }
             catch (System.ComponentModel.Win32Exception ex)
@@ -258,7 +251,7 @@ internal sealed partial class MainWindow
             Settings.Workspaces[name] = sessions.Select(s => s.Repository.Root).ToList(); Settings.Save();
         }
         else if (result == ContentDialogResult.Primary && Settings.Workspaces.TryGetValue(name, out var paths))
-            foreach (var p in paths) await OpenAsync(p);
+            await RestoreSessionsAsync(paths.ToArray(), paths.Count - 1);
     }
 
     private DispatcherTimer? notificationTimer;

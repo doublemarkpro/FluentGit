@@ -110,6 +110,32 @@ public sealed partial class GitRepository
         return text.ToString();
     }
 
+    private DirectoryInfo FirmwareOutputRoot(string destination)
+    {
+        if (string.IsNullOrWhiteSpace(destination) || !Path.IsPathFullyQualified(destination))
+            throw new DirectoryNotFoundException(L.Text("请选择已有的输出目录。"));
+        var parent = new DirectoryInfo(destination);
+        if (!parent.Exists) throw new DirectoryNotFoundException(L.Text("请选择已有的输出目录。"));
+        for (var dir = parent; dir != null; dir = dir.Parent)
+        {
+            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidOperationException(L.Text("输出路径含有链接或联接目录，请选择真实目录。"));
+            if (dir.Name.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+                dir.FullName.Equals(_gitDirectory, StringComparison.OrdinalIgnoreCase) ||
+                dir.FullName.Equals(_commonDirectory, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(L.Text("请在 Git 管理目录之外保存归档文件。"));
+        }
+        return parent;
+    }
+
+    private static string EnsureFirmwareOutputAvailable(DirectoryInfo parent, string version, string commit)
+    {
+        var slug = new string(version.Take(60).Select(c => char.IsLetterOrDigit(c) || c is '-' or '.' or '_' ? c : '_').ToArray());
+        var output = Path.Combine(parent.FullName, $"firmware-{slug}-{commit[..9]}");
+        if (Path.Exists(output)) throw new IOException(L.Text("该版本的输出目录已存在，请选择其他位置。"));
+        return output;
+    }
+
     // Stage beside the destination so a cancelled export cannot leave a partially published directory.
     // Only file names and the pinned object ID are exported, never local paths or remote URLs.
     public Task<FirmwarePackage> ExportFirmwareAsync(string commit, string version, string target,
@@ -137,22 +163,10 @@ public sealed partial class GitRepository
             await RecheckFirmwareSourceAsync(notes.Baseline, token).ConfigureAwait(false);
         }
         foreach (var path in paths) CheckArtifactName(names, Path.GetFileName(path));
-        var parent = new DirectoryInfo(destination);
-        if (!parent.Exists) throw new DirectoryNotFoundException(L.Text("请选择已有的输出目录。"));
-        for (var dir = parent; dir != null; dir = dir.Parent)
-        {
-            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                throw new InvalidOperationException(L.Text("输出路径含有链接或联接目录，请选择真实目录。"));
-            if (dir.Name.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
-                dir.FullName.Equals(_gitDirectory, StringComparison.OrdinalIgnoreCase) ||
-                dir.FullName.Equals(_commonDirectory, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException(L.Text("请在 Git 管理目录之外保存固件。"));
-        }
+        var parent = FirmwareOutputRoot(destination);
         await RecheckFirmwareSourceAsync(source, token).ConfigureAwait(false);
         var tagged = await CheckFirmwareSourceAsync(commit, version, token).ConfigureAwait(false);
-        var slug = new string(version.Take(60).Select(c => char.IsLetterOrDigit(c) || c is '-' or '.' or '_' ? c : '_').ToArray());
-        var output = Path.Combine(parent.FullName, $"firmware-{slug}-{commit[..9]}");
-        if (Path.Exists(output)) throw new IOException(L.Text("该版本的输出目录已存在，请选择其他位置。"));
+        var output = EnsureFirmwareOutputAvailable(parent, version, commit);
         var staging = parent.CreateSubdirectory(".fluentgit-" + Guid.NewGuid().ToString("N"));
         var moved = false;
         var locked = new List<FileStream>();

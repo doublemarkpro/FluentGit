@@ -182,14 +182,21 @@ public sealed partial class HistoryView : UserControl
         var selected = SelectionHashes();
         var previousCount = _matches.Count;
         var token = Renew(ref _query, _outerToken);
+        // While refreshing the same scope, keep a coherent graph available for folding,
+        // selecting and comparing commits until the replacement pages are complete.
+        bool retainingRows = reset && keepExtent && _history.Items.Count != 0;
+        List<GitCommit> matches = retainingRows ? [] : _matches;
         if (reset)
         {
-            _matches.Clear();
+            matches.Clear();
             _readCount = 0;
             _canLoadMore = true;
-            _history.ItemsSource = null;
-            _empty.Text = L.Text("正在读取提交…");
-            _empty.Visibility = Visibility.Visible;
+            if (!retainingRows)
+            {
+                _history.ItemsSource = null;
+                _empty.Text = L.Text("正在读取提交…");
+                _empty.Visibility = Visibility.Visible;
+            }
         }
         _isReading = true;
         _more.Visibility = Visibility.Collapsed;
@@ -201,15 +208,15 @@ public sealed partial class HistoryView : UserControl
         ToolTipService.SetToolTip(_title, _scope.Text.Length == 0 ? L.Text("全部引用") : null);
         _back.Visibility = _fileScope is null && _jumpLabel is null ? Visibility.Collapsed : Visibility.Visible;
         var term = _search.Text.Trim();
-        var target = keepExtent ? Math.Max(PageSize, previousCount) : _matches.Count + PageSize;
+        var target = keepExtent ? Math.Max(PageSize, previousCount) : matches.Count + PageSize;
         try
         {
             if (debounce) await Task.Delay(240, token);
             var hiddenRefs = await repo.HiddenGraphRefsAsync(token);
             token.ThrowIfCancellationRequested();
-            while (_canLoadMore && _matches.Count < target)
+            while (_canLoadMore && matches.Count < target)
             {
-                var batch = term.Length > 0 && _readCount > 0 && _matches.Count == 0 ? PageSize * 4 : PageSize;
+                var batch = term.Length > 0 && _readCount > 0 && matches.Count == 0 ? PageSize * 4 : PageSize;
                 var scope = _fileRevision ?? (_activeBranchOnly ? "HEAD" : _revision);
                 var page = await repo.HistoryAsync(scope, _readCount, batch, _fileScope, token, _directoryScope, _includeStashes,
                     _includeTags, _includeReflog, _firstParent, hiddenRefs);
@@ -220,10 +227,15 @@ public sealed partial class HistoryView : UserControl
                 token.ThrowIfCancellationRequested();
                 _readCount += page.Count;
                 _canLoadMore = page.Count == batch;
-                _matches.AddRange(page.Where(c => metadata.Contains(c.Hash) || paths.Contains(c.Hash)));
+                matches.AddRange(page.Where(c => metadata.Contains(c.Hash) || paths.Contains(c.Hash)));
                 if (term.Length > 0) _count.Text = L.Format($"已检索 {_readCount:N0} 条提交");
             }
-            ShowRows(reset ? selected : SelectionHashes());
+            if (retainingRows)
+            {
+                _matches.Clear();
+                _matches.AddRange(matches);
+            }
+            ShowRows(reset && !retainingRows ? selected : SelectionHashes());
             if (!reset && previousCount < _history.Items.Count)
                 _history.ScrollIntoView(_history.Items[previousCount], ScrollIntoViewAlignment.Leading);
             else if (keepExtent && _history.SelectedItem != null)
@@ -238,6 +250,8 @@ public sealed partial class HistoryView : UserControl
             if (!token.IsCancellationRequested)
             {
                 _count.Text = L.Text("读取历史失败");
+                _matches.Clear();
+                _history.ItemsSource = null;
                 _empty.Text = ex.Message;
                 _empty.Visibility = Visibility.Visible;
             }

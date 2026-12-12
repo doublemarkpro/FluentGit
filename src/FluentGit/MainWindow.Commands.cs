@@ -21,11 +21,12 @@ internal sealed partial class MainWindow
     private const VirtualKeyModifiers CtrlAlt = VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu;
     private IReadOnlyList<ShellCommand> Commands() =>
     [
-        new(L.Text("文件"), L.Text("打开本地仓库…"), OpenFolderAsync),
+        new(L.Text("文件"), L.Text("打开本地仓库…"), OpenFolderAsync, Key: VirtualKey.O),
+        new(L.Text("文件"), L.Text("输入仓库路径…"), OpenPathAsync, Key: VirtualKey.L),
         new(L.Text("文件"), L.Text("克隆仓库…"), () => CreateAsync(true)), new(L.Text("文件"), L.Text("新建仓库…"), () => CreateAsync(false)),
         new(L.Text("文件"), L.Text("仓库中心"), () => { ShowHome(); return Task.CompletedTask; }, Key: VirtualKey.T, StartsSection: true),
         new(L.Text("文件"), L.Text("快速启动…"), QuickLaunchAsync, Key: VirtualKey.P),
-        new(L.Text("文件"), L.Text("关闭标签"), () => { if (current is {IsWorking:false} s) Close(s); return Task.CompletedTask; }, true, StartsSection: true, InSimple: true),
+        new(L.Text("文件"), L.Text("关闭标签"), () => { if (current is {IsWorking:false} s) Close(s); return Task.CompletedTask; }, true, VirtualKey.W, StartsSection: true, InSimple: true),
         new(L.Text("文件"), L.Text("恢复上次关闭的标签"), RestoreAsync, Key: VirtualKey.T, Modifiers: CtrlShift),
         new(L.Text("文件"), L.Text("工作区集合…"), WorkspacesAsync),
         new(L.Text("文件"), L.Text("外部编辑器与比较工具…"), async () => { await Views.ExternalTools.ConfigureAsync(frame.XamlRoot); }, StartsSection: true),
@@ -38,13 +39,14 @@ internal sealed partial class MainWindow
         new(L.Text("视图"), L.Text("简易模式 / 专业模式"), () => current!.ToggleModeAsync(), true, WorktreeOnly: true, InSimple: true),
         new(L.Text("视图"), L.Text("本地更改"), () => current!.ShowAsync("changes"), true, VirtualKey.Number1, WorktreeOnly: true, StartsSection: true, InSimple: true),
         new(L.Text("视图"), L.Text("提交历史"), () => current!.ShowAsync("history"), true, VirtualKey.Number2, InSimple: true),
+        new(L.Text("视图"), L.Text("查找"), () => current!.SearchAsync(), true, VirtualKey.F, InSimple: true),
         new(L.Text("视图"), L.Text("定位 HEAD"), () => current!.ShowHeadAsync(), true, StartsSection: true),
         new(L.Text("视图"), L.Text("提交图筛选…"), () => current!.GraphOptionsAsync(), true),
         new(L.Text("视图"), L.Text("展开或收起提交详情"), () => current!.ToggleDetailsAsync(), true, VirtualKey.D, CtrlShift),
         new(L.Text("视图"), L.Text("引用日志"), () => current!.ShowAsync("reflog"), true, StartsSection: true),
         new(L.Text("视图"), L.Text("已忽略的文件"), () => current!.ShowAsync("ignored"), true, WorktreeOnly:true),
         new(L.Text("视图"), L.Text("切换引用日志或忽略文件"), () => current!.ToggleAuxiliaryViewAsync(), true, (VirtualKey)0xBE, CtrlShift),
-        new(L.Text("视图"), L.Text("操作记录…"), ActivityAsync, StartsSection: true),
+        new(L.Text("视图"), L.Text("任务中心…"), ActivityAsync, StartsSection: true),
         new(L.Text("视图"), L.Text("Git 命令记录…"), () =>
         {
             var logs = FluentGit.Core.GitDiagnostics.Snapshot();
@@ -52,7 +54,7 @@ internal sealed partial class MainWindow
             return NoticeAsync(L.Text("Git 命令记录"), new ListView { MaxHeight = 410,
                 ItemsSource = logs.Select(e => L.Format($"{e.Started:HH:mm:ss}   {e.Command}    {e.Duration.TotalMilliseconds:N0} ms    退出码 {e.ExitCode}    {Path.GetFileName(e.Directory)}")).ToArray() });
         }),
-        new(L.Text("仓库"), L.Text("刷新"), () => current!.RefreshSafelyAsync(), true, InSimple: true),
+        new(L.Text("仓库"), L.Text("刷新"), () => current!.RefreshSafelyAsync(), true, VirtualKey.F5, VirtualKeyModifiers.None, InSimple: true),
         new(L.Text("仓库"), L.Text("获取…"), () => current!.FetchSelectedAsync(), true, VirtualKey.F, CtrlShift, StartsSection: true),
         new(L.Text("仓库"), L.Text("拉取…"), () => current!.SyncAsync(false), true, VirtualKey.L, CtrlShift, true),
         new(L.Text("仓库"), L.Text("推送…"), () => current!.SyncAsync(true), true, VirtualKey.P, CtrlShift),
@@ -75,6 +77,22 @@ internal sealed partial class MainWindow
         new(L.Text("仓库"), L.Text("在终端中打开"), () => OpenFolderOrTerminalAsync(current!, true), true, VirtualKey.T, CtrlAlt),
         new(L.Text("仓库"), L.Text("固件发布…"), OpenFirmwareReleaseAsync, true, StartsSection: true, InSimple: true),
         new(L.Text("仓库"), L.Text("仓库设置…"), () => current!.SettingsAsync(), true, StartsSection: true),
+        new(L.Text("工具"), L.Text("跨仓库搜索…"), GlobalSearchAsync, Key: VirtualKey.F, Modifiers: CtrlAlt),
+        new(L.Text("工具"), L.Text("文件时间轴…"), FileTimelineAsync, true),
+        new(L.Text("工具"), L.Text("分支对比…"), BranchComparisonAsync, true),
+        new(L.Text("工具"), L.Text("十六进制对比…"), BinaryCompareAsync),
+        new(L.Text("工具"), L.Text("批量转换编码…"), ConvertEncodingAsync, true, WorktreeOnly: true),
+        new(L.Text("工具"), L.Text("工程体检…"), () => current!.HealthAsync(), true, WorktreeOnly: true, StartsSection: true, InSimple: true),
+        new(L.Text("工具"), L.Text("本地快照…"), () => current!.SnapshotsAsync(), true, WorktreeOnly: true, InSimple: true),
+        new(L.Text("工具"), L.Text("仓库备份与迁移…"), MigrationAsync, StartsSection: true),
+        new(L.Text("工具"), L.Text("配置备份与导入…"), ProfilesAsync),
+        new(L.Text("工具"), L.Text("提交模板…"), TemplatesAsync, StartsSection: true),
+        new(L.Text("工具"), L.Text("自定义快捷键…"), ShortcutsAsync),
+        new(L.Text("工程"), L.Text("工程构建…"), OpenEngineeringBuildAsync, true, WorktreeOnly: true, InSimple: true),
+        new(L.Text("工程"), L.Text("固件版本库…"), OpenFirmwareCatalogAsync),
+        new(L.Text("工程"), L.Text("源码归档…"), OpenSourceArchiveAsync, true, InSimple: true),
+        new(L.Text("工程"), L.Text("活动仪表盘…"), InsightsAsync, StartsSection: true),
+        new(L.Text("工程"), L.Text("定时获取…"), FetchScheduleAsync),
         new(L.Text("窗口"), L.Text("上一个标签"), () => CycleAsync(-1), Key: VirtualKey.PageUp),
         new(L.Text("窗口"), L.Text("下一个标签"), () => CycleAsync(1), Key: VirtualKey.PageDown),
         new(L.Text("视图"), L.Text("顶部标签栏"), () => SetTabPosition(false), VerticalPosition: false, StartsSection: true),
@@ -83,6 +101,7 @@ internal sealed partial class MainWindow
         new(L.Text("窗口"), L.Text("放大工作区"), () => SetZoomAsync(Settings.Zoom + 10), Key: VirtualKey.Add, StartsSection: true),
         new(L.Text("窗口"), L.Text("缩小工作区"), () => SetZoomAsync(Settings.Zoom - 10), Key: VirtualKey.Subtract),
         new(L.Text("窗口"), L.Text("还原缩放"), () => SetZoomAsync(100), Key: VirtualKey.Number0),
+        new(L.Text("帮助"), L.Text("导出诊断报告…"), DiagnosticsAsync),
         new(L.Text("帮助"), L.Text("关于 FluentGit"), AboutAsync)
     ];
 
@@ -93,7 +112,8 @@ internal sealed partial class MainWindow
         brand.Children.Add(BrandMark(32)); brand.Children.Add(Label("FluentGit " + AppVersion, 18, Ink, true));
         about.Children.Add(brand);
         about.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
-            Text = L.Text("Windows x64 · WinUI 3\nGit 操作使用本机 Git for Windows。\n使用 Ctrl+P 可搜索命令、引用及最近仓库。") });
+            Text = L.Text("Windows x64 · WinUI 3\nGit 操作使用本机 Git for Windows。\n使用 Ctrl+P 可搜索命令、引用及最近仓库。")
+                .Replace("Ctrl+P", Settings.Shortcuts.GetValueOrDefault("Ctrl+P", "Ctrl+P")) });
         var author = new HyperlinkButton { Content = "GitHub · @doublemarkpro", NavigateUri = new Uri("https://github.com/doublemarkpro") };
         about.Children.Add(author);
         return NoticeAsync(L.Text("关于 FluentGit"), about);
@@ -116,8 +136,7 @@ internal sealed partial class MainWindow
                 }
                 else item = Item(cmd.Text, () => RunAsync(cmd.Text, cmd.Execute));
                 if (cmd.Key != VirtualKey.None)
-                    item.KeyboardAcceleratorTextOverride = (cmd.Modifiers == CtrlShift ? "Ctrl+Shift+" : cmd.Modifiers == CtrlAlt ? "Ctrl+Alt+" : "Ctrl+") +
-                        (cmd.Key == (VirtualKey)0xBE ? "." : cmd.Key is >= VirtualKey.Number0 and <= VirtualKey.Number9 ? ((int)cmd.Key - (int)VirtualKey.Number0).ToString() : cmd.Key.ToString());
+                    item.KeyboardAcceleratorTextOverride = Shortcut(cmd).Text;
                 menu.Items.Add(item); menuItems.Add((item, cmd));
             }
             menuBar.Items.Add(menu);

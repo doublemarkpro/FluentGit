@@ -3,7 +3,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System.Runtime.InteropServices;
-using Windows.Graphics;
 using Windows.System;
 using static FluentGit.Views.HistoryVisuals;
 
@@ -22,8 +21,7 @@ public sealed partial class HistoryView
         child.SetStandaloneLayout(true);
         child._matches.Add(commit);
         var window = new Window { Content = child, Title = $"{commit.ShortHash} · {commit.Subject} — FluentGit" };
-        var area = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        window.AppWindow.Resize(new SizeInt32(Math.Min(1060, area.Width), Math.Min(720, area.Height)));
+        DetailPlacement.Attach(window, this, "commit");
         ApplicationIcon.Attach(window);
         void UpdateFrame() => ApplyDetailFrame(window);
         UpdateFrame();
@@ -48,7 +46,7 @@ public sealed partial class HistoryView
         return Task.CompletedTask;
     }
 
-    private static void ApplyDetailFrame(Window window)
+    internal static void ApplyDetailFrame(Window window)
     {
         if (!AppWindowTitleBar.IsCustomizationSupported()) return;
         var title = window.AppWindow.TitleBar;

@@ -31,7 +31,7 @@ internal sealed partial class MainWindow : Window
     private FrameworkElement? homePage;
     private DevelopmentActivityPage? activityPage;
     private readonly MenuBar menuBar = new();
-    internal ClientSettings Settings { get; } = ClientSettings.Load();
+    internal ClientSettings Settings { get; private set; } = ClientSettings.Load();
     private readonly Stack<string> closedTabs = new();
     private readonly ContentControl page = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly TextBlock status = Label(L.Text("就绪"), 12, Muted);
@@ -135,19 +135,24 @@ internal sealed partial class MainWindow : Window
         frame.ActualThemeChanged += (_, _) => ApplyPalette();
         systemColors.ColorValuesChanged += SystemColorsChanged;
         SetKeys();
-        ShowHome();
+        if (restoredTabs == null && string.IsNullOrWhiteSpace(initialPath)) ShowHome();
         frame.Loaded += async (_, _) =>
         {
+            if (sessionReady) return;
+            sessionReady = true;
             if (restoredTabs is not null)
-            {
-                foreach (var path in restoredTabs.Where(Directory.Exists)) await OpenAsync(path);
-                var selected = activeTab >= 0 && activeTab < restoredTabs.Length ? restoredTabs[activeTab] : null;
-                var root = Directory.Exists(selected) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(selected)) : null;
-                if (sessions.Find(s => string.Equals(s.Repository.Root, root, StringComparison.OrdinalIgnoreCase)) is {} tab)
-                    await ActivateAsync(tab);
-                else ShowHome();
-            }
+                await RestoreSessionsAsync(restoredTabs, activeTab);
             else if (!string.IsNullOrWhiteSpace(initialPath)) await OpenAsync(initialPath);
+            else await RunAsync(L.Text("恢复会话"), RestoreInterruptedAsync);
+            if (stopped) return;
+            if (current == null && homePage == null)
+            {
+                bool wasOpen = message.IsOpen;
+                ShowHome();
+                message.IsOpen = wasOpen;
+            }
+            Checkpoint();
+            StartScheduledFetch();
         };
         Activated += async (_, args) =>
         {
@@ -157,26 +162,23 @@ internal sealed partial class MainWindow : Window
             if (current != null && busyCount == 0 && frame.XamlRoot != null && !DialogIsOpen())
                 await current.RefreshIfChangedAsync();
         };
-        Closed += (_, _) => { activityPage?.Deactivate(); systemColors.ColorValuesChanged -= SystemColorsChanged; progressDelay.Stop(); foreach (var s in sessions) s.StopMonitoring(); };
+        Closed += (_, _) => { EndSession(); activityPage?.Deactivate(); systemColors.ColorValuesChanged -= SystemColorsChanged; progressDelay.Stop(); foreach (var s in sessions) s.StopMonitoring(); };
     }
 
     private void SetKeys()
     {
         frame.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-        void Bind(VirtualKey key, VirtualKeyModifiers modifiers, Func<Task> action)
+        frame.KeyboardAccelerators.Clear();
+        if (ShortcutError(Settings.Shortcuts) != null) Settings.Shortcuts.Clear();
+        var openHint = L.Text("打开仓库 (Ctrl+O)").Replace("Ctrl+O", Settings.Shortcuts.GetValueOrDefault("Ctrl+O", "Ctrl+O"));
+        Chrome.Name(openTab, openHint);
+        ToolTipService.SetToolTip(openTab, openHint);
+        foreach (var session in sessions) session.UpdateShortcutHints();
+        foreach (var (item, cmd) in menuItems.Where(c => c.Cmd.Key != VirtualKey.None))
         {
-            var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
-            accelerator.Invoked += async (_, e) => { if (DialogIsOpen()) return; e.Handled = true; await action(); };
-            frame.KeyboardAccelerators.Add(accelerator);
-        }
-        Bind(VirtualKey.O, VirtualKeyModifiers.Control, OpenFolderAsync);
-        Bind(VirtualKey.L, VirtualKeyModifiers.Control, OpenPathAsync);
-        Bind(VirtualKey.F5, VirtualKeyModifiers.None, () => current?.RefreshSafelyAsync() ?? Task.CompletedTask);
-        Bind(VirtualKey.F, VirtualKeyModifiers.Control, () => current?.SearchAsync() ?? Task.CompletedTask);
-        Bind(VirtualKey.W, VirtualKeyModifiers.Control, () => { if (current is { IsWorking: false } tab) Close(tab); return Task.CompletedTask; });
-        foreach (var cmd in Commands().Where(c => c.Key != VirtualKey.None))
-        {
-            var key = new KeyboardAccelerator { Key = cmd.Key, Modifiers = cmd.Modifiers };
+            var binding = Shortcut(cmd);
+            item.KeyboardAcceleratorTextOverride = binding.Text;
+            var key = new KeyboardAccelerator { Key = binding.Key, Modifiers = binding.Modifiers };
             key.Invoked += async (_, e) =>
             {
                 if (!Available(cmd) || DialogIsOpen()) return;
@@ -198,6 +200,7 @@ internal sealed partial class MainWindow : Window
 
     private void DrawTabs()
     {
+        Checkpoint();
         tabList.Children.Clear();
         destinations.Children.Clear();
         branchHost.Child = current?.BranchIndicator;
@@ -349,7 +352,29 @@ internal sealed partial class MainWindow : Window
     }
     internal async Task RunAsync(string label, Func<Task> work, bool showProgress = false)
     {
+        // A menu with an ellipsis may forward to the same command used by a toolbar.
+        // Keep one task, with its cancellation source attached to the outer entry.
+        if (operationScope.Value is { Finished: null } parent && parent.Label == label + "…")
+        {
+            if (showProgress) BeginProgress();
+            try { await work(); }
+            finally { if (showProgress) EndProgress(); }
+            return;
+        }
         var operation = StartActivity(label);
+        if (current is { } owner && (label == L.Text("获取") || label == L.Text("刷新仓库")))
+        {
+            var root = owner.Repository.Root;
+            operation.Retry = async () =>
+            {
+                await OpenAsync(root);
+                if (current?.Repository.Root != root) return;
+                if (label == L.Text("获取")) await current.FetchSelectedAsync();
+                else await current.RefreshSafelyAsync();
+            };
+        }
+        var prior = operationScope.Value;
+        operationScope.Value = operation;
         busyCount++;
         if (showProgress || message.IsOpen && message.Title == L.Format($"{label}失败")) message.IsOpen = false;
         if (showProgress) { BeginProgress(); status.Text = label; }
@@ -362,12 +387,14 @@ internal sealed partial class MainWindow : Window
             message.Severity = InfoBarSeverity.Error; message.IsOpen = true;
             operation.Result = L.Text("失败"); operation.Detail = message.Message;
         }
-        finally { operation.Finished = DateTimeOffset.Now; busyCount--; if (showProgress) EndProgress(); }
+        finally { operationScope.Value = prior; operation.Finished = DateTimeOffset.Now; busyCount--; if (showProgress) EndProgress(); }
     }
 
     internal async Task NetworkAsync(string label, Func<CancellationToken, Task> work)
     {
         using var source = new CancellationTokenSource();
+        var activity = operationScope.Value;
+        if (activity != null) activity.Cancellation = source;
         networkRequests.Add((label, source));
         cancelNetwork.Content = L.Format($"取消{label}");
         cancelNetwork.Visibility = Visibility.Visible;
@@ -377,6 +404,7 @@ internal sealed partial class MainWindow : Window
         {
             EndProgress();
             networkRequests.Remove((label, source));
+            if (activity != null) activity.Cancellation = null;
             if (networkRequests.Count == 0) cancelNetwork.Visibility = Visibility.Collapsed;
             else cancelNetwork.Content = L.Format($"取消{networkRequests[^1].Label}");
         }

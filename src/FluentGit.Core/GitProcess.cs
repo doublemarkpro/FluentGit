@@ -27,6 +27,32 @@ internal static class GitProcess
         return new(result.Code, result.Output, result.Error);
     }
 
+    // Use the same checkout conversions as Git, including working-tree-encoding and CRLF.
+    internal static async Task<byte[]> FilteredBlobAsync(string directory, string objectId, string path, int limit,
+        CancellationToken token)
+    {
+        var result = await RunCoreAsync(directory, ["cat-file", "--filters", "--path=" + path, objectId], token, null, null,
+            async process =>
+            {
+                using var output = new MemoryStream();
+                var buffer = new byte[65536];
+                while (true)
+                {
+                    int count = await process.StandardOutput.BaseStream.ReadAsync(buffer, token).ConfigureAwait(false);
+                    if (count == 0) return output.ToArray();
+                    if (output.Length + count > limit)
+                    {
+                        try { process.Kill(entireProcessTree: true); }
+                        catch (Exception e) when (e is InvalidOperationException or Win32Exception) { }
+                        throw new IOException(L.Text("单文件找回最多支持 32 MB，请改用独立目录找回版本。"));
+                    }
+                    output.Write(buffer, 0, count);
+                }
+            }).ConfigureAwait(false);
+        if (result.Code != 0) throw new GitException(result.Error.Trim(), result.Code);
+        return result.Output;
+    }
+
     internal static async Task<byte[]> BlobAsync(string directory, string objectId, CancellationToken token)
     {
         var result = await RunCoreAsync(directory, ["cat-file", "blob", objectId], token, null, null, async process =>

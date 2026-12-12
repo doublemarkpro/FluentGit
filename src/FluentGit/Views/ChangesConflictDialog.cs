@@ -16,7 +16,7 @@ internal sealed class ChangesConflictDialog : ContentDialog
     private readonly Button _takeBase = new() { Content = L.Text("采用基线") };
     private bool _selecting;
 
-    internal ChangesConflictDialog(XamlRoot root, string path, ChangesConflict file)
+    internal ChangesConflictDialog(XamlRoot root, string path, ChangesConflict file, bool simple = false)
     {
         XamlRoot = root;
         Title = L.Text("解决文件冲突");
@@ -36,21 +36,21 @@ internal sealed class ChangesConflictDialog : ContentDialog
         body.Children.Add(_editor);
         var sides = new Grid { ColumnSpacing = 8 };
         sides.ColumnDefinitions.Add(new()); sides.ColumnDefinitions.Add(new());
-        var a = Labeled("ours", _left);
-        var b = Labeled("theirs", _right);
+        var a = Labeled(simple ? L.Text("我的版本") : "ours", _left);
+        var b = Labeled(simple ? L.Text("对方版本") : "theirs", _right);
         Grid.SetColumn(b, 1);
         sides.Children.Add(a); sides.Children.Add(b);
         _editor.Children.Add(sides);
         _basePanel.Content = _base;
         _editor.Children.Add(_basePanel);
         var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        Add(L.Text("采用 ours"), block => block.Ours);
-        Add(L.Text("采用 theirs"), block => block.Theirs);
+        Add(simple ? L.Text("采用我的") : L.Text("采用 ours"), block => block.Ours);
+        Add(simple ? L.Text("采用对方") : L.Text("采用 theirs"), block => block.Theirs);
         Add(L.Text("保留两侧"), block => block.Ours + block.Theirs);
         _takeBase.Click += (_, _) => Choose(Active.Ancestor ?? "");
         choices.Children.Add(_takeBase);
         _editor.Children.Add(choices);
-        _editor.Children.Add(Labeled(L.Text("区块结果"), _result));
+        _editor.Children.Add(Labeled(simple ? L.Text("合并结果") : L.Text("区块结果"), _result));
         _result.PlaceholderText = L.Text("选择一个版本，或在此输入合并结果");
         _preview.Visibility = Visibility.Collapsed;
         _preview.Height = 280;

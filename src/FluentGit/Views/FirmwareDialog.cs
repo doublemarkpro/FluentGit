@@ -23,6 +23,7 @@ internal sealed class FirmwareDialog
     private readonly CheckBox includeNotes = new() { Content = L.Text("生成发布说明") };
     private FirmwareReleaseNotes? notes;
     private FirmwarePackage? package;
+    internal string CatalogStatus { get; private set; } = "";
     private bool busy;
     private int selection;
     private readonly CancellationTokenSource lifetime = new();
@@ -82,8 +83,8 @@ internal sealed class FirmwareDialog
             }
             catch (Exception ex) { if (generation == selection) feedback.Text = ex.Message; }
         };
-        version.TextChanged += (_, _) => Validate();
-        output.TextChanged += (_, _) => Validate();
+        version.TextChanged += (_, _) => { feedback.Text = ""; Validate(); };
+        output.TextChanged += (_, _) => { feedback.Text = ""; Validate(); };
         source.SelectedIndex = 0;
         var pair = new Grid { ColumnSpacing = 10 };
         pair.ColumnDefinitions.Add(StarCol()); pair.ColumnDefinitions.Add(StarCol());
@@ -112,7 +113,25 @@ internal sealed class FirmwareDialog
         })), column: 1);
         fields.Children.Add(folder);
         FirmwareSource CurrentSource() => pinned ?? new FirmwareSource(hash.Text.Trim().ToLowerInvariant());
-        fields.Children.Add(includeNotes);
+        var releaseOptions = new Grid { ColumnSpacing = 8 };
+        releaseOptions.ColumnDefinitions.Add(StarCol()); releaseOptions.ColumnDefinitions.Add(AutoCol());
+        Place(releaseOptions, includeNotes);
+        Place(releaseOptions, Button(L.Text("发布前检查"), "\uE73E", async (_, _) =>
+            await RunAsync(L.Text("正在检查源码和产物…"), async token =>
+            {
+                var result = await repo.CheckEngineeringReleaseAsync(CurrentSource(), version.Text.Trim(), paths,
+                    output.Text.Trim(), includeNotes.IsChecked == true, token);
+                feedback.Text = string.Join("\n", new[]
+                {
+                    L.Format($"检查结果 · {paths.Count} 个文件 · {result.Bytes:N0} B"),
+                    result.TagExists ? L.Text("本地标签与源码提交一致。") : L.Text("本地没有此标签，生成目录不会创建标签。"),
+                    result.MatchesHead ? L.Text("所选提交与 HEAD 一致。") : L.Text("所选提交与 HEAD 不同，请核对产物来源。"),
+                    result.LocalChanges == 0 ? L.Text("工作区干净。") : L.Format($"工作区有 {result.LocalChanges} 项未提交改动，请核对产物来源。"),
+                    includeNotes.IsChecked == true && notes == null ? L.Text("仍需预览发布说明。") : ""
+                }).TrimEnd();
+                Reveal(feedback);
+            })), column: 1);
+        fields.Children.Add(releaseOptions);
         fields.Children.Add(NotesEditor(choices.Skip(head == null ? 0 : 1).ToArray(), CurrentSource));
         dialog.PrimaryButtonClick += async (_, e) =>
         {
@@ -157,7 +176,21 @@ internal sealed class FirmwareDialog
         dialog.CloseButtonText = L.Text("取消");
         progress.Visibility = Visibility.Visible;
         progress.IsIndeterminate = true;
-        try { await action(lifetime.Token); }
+        try
+        {
+            await action(lifetime.Token);
+            if (package != null)
+            {
+                feedback.Text = L.Text("正在校验目录和源码版本…");
+                try
+                {
+                    await new EngineeringCatalog(ClientSettings.Folder).ImportAsync(repo, package.DirectoryPath, lifetime.Token);
+                    CatalogStatus = L.Text("已加入本机固件版本库，可按文件 SHA256 反查。");
+                }
+                catch (OperationCanceledException) { CatalogStatus = L.Text("未能加入固件版本库。") + " " + L.Text("已取消"); }
+                catch (Exception ex) { CatalogStatus = L.Text("未能加入固件版本库。") + " " + ex.Message; }
+            }
+        }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
@@ -245,6 +278,7 @@ internal sealed class FirmwareDialog
 
         void ResetPreview()
         {
+            feedback.Text = "";
             notes = null;
             preview.Visibility = Visibility.Collapsed;
             panel.Visibility = includeNotes.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -266,6 +300,7 @@ internal sealed class FirmwareDialog
 
     private void RenderFiles()
     {
+        feedback.Text = "";
         files.Children.Clear();
         if (paths.Count == 0) files.Children.Add(Label(L.Text("可多选 BIN、HEX、ELF、MAP 和发布说明等文件。"), 12, Muted));
         foreach (var path in paths)

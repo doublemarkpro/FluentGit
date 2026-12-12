@@ -151,10 +151,10 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock ui:UiText.BaseSize="14" Text="{ui:Translate Key='提交说明'}" TextTrimming="CharacterEllipsis" Style="{StaticResource Heading}"/>
                             <Button x:Name="RecentMessages" Grid.Column="1" Padding="7,2" MinHeight="24" Click="RecentMessagesClicked"
-                                    AutomationProperties.Name="{ui:Translate Key='最近说明'}" ToolTipService.ToolTip="{ui:Translate Key='最近说明'}">
+                                    AutomationProperties.Name="{ui:Translate Key='模板与历史'}" ToolTipService.ToolTip="{ui:Translate Key='模板与历史'}">
                                 <Grid>
                                     <FontIcon x:Name="RecentIcon" Glyph="&#xE81C;" FontSize="14" Visibility="Collapsed"/>
-                                    <TextBlock x:Name="RecentCaption" ui:UiText.BaseSize="12" Text="{ui:Translate Key='最近说明'}"/>
+                                    <TextBlock x:Name="RecentCaption" ui:UiText.BaseSize="12" Text="{ui:Translate Key='模板与历史'}"/>
                                 </Grid>
                             </Button>
                         </Grid>

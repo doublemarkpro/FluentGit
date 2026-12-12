@@ -88,7 +88,7 @@ public sealed partial class ChangesView : UserControl
         UpdateActions();
     }
 
-    public async Task SetRepositoryAsync(GitRepository repository)
+    public async Task SetRepositoryAsync(GitRepository repository, RepositorySnapshot? fresh = null)
     {
         if (_repository?.Root != repository.Root)
         {
@@ -115,10 +115,10 @@ public sealed partial class ChangesView : UserControl
             UpdateNotices();
         }
         _repository = repository;
-        await ReloadAsync();
+        await ReloadAsync(fresh);
     }
 
-    public Task RefreshAsync() => _writing ? Task.CompletedTask : ReloadAsync();
+    public Task RefreshAsync(RepositorySnapshot? fresh = null) => _writing ? Task.CompletedTask : ReloadAsync(fresh);
 
     private void DraftChanged()
     {
@@ -142,7 +142,7 @@ public sealed partial class ChangesView : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowError(ex); }
     }
 
-    private async Task ReloadAsync()
+    private async Task ReloadAsync(RepositorySnapshot? fresh = null)
     {
         if (_repository is not { } repo)
             return;
@@ -151,14 +151,17 @@ public sealed partial class ChangesView : UserControl
         _refreshRequest = request;
         try
         {
-            var snapshot = await repo.SnapshotAsync(request.Token);
+            var snapshot = fresh ?? await repo.SnapshotAsync(request.Token);
             request.Token.ThrowIfCancellationRequested();
+            bool keepLists = _snapshot != null && _snapshot.Changes.SequenceEqual(snapshot.Changes);
             _snapshot = snapshot;
             RecoveryButton.Visibility = Visible(repo.HasDiscardCopies());
             var oldSelection = _selectedFile;
             var selectedPaths = SelectedFiles().Select(f => f.File.Path).ToHashSet(StringComparer.Ordinal);
-            var unstaged = snapshot.Changes.Where(x => x.Unstaged).Select(x => new ChangesFileRow(x, false)).ToList();
-            var staged = snapshot.Changes.Where(x => x.Staged).Select(x => new ChangesFileRow(x, true)).ToList();
+            var unstaged = keepLists && UnstagedList.ItemsSource is List<ChangesFileRow> oldUnstaged
+                ? oldUnstaged : snapshot.Changes.Where(x => x.Unstaged).Select(x => new ChangesFileRow(x, false)).ToList();
+            var staged = keepLists && StagedList.ItemsSource is List<ChangesFileRow> oldStaged
+                ? oldStaged : snapshot.Changes.Where(x => x.Staged).Select(x => new ChangesFileRow(x, true)).ToList();
             _applyingState = true;
             UnstagedList.ItemsSource = unstaged;
             StagedList.ItemsSource = staged;
@@ -171,7 +174,7 @@ public sealed partial class ChangesView : UserControl
                 var list = next.Staged ? StagedList : UnstagedList;
                 list.SelectedItem = next;
                 foreach (var row in (next.Staged ? staged : unstaged).Where(r => r != next && selectedPaths.Contains(r.File.Path)))
-                    list.SelectedItems.Add(row);
+                    if (!list.SelectedItems.Contains(row)) list.SelectedItems.Add(row);
             }
             if (!snapshot.HasHead || (snapshot.Operation is not null && !snapshot.RebaseEdit))
                 AmendBox.IsChecked = false;
@@ -216,24 +219,33 @@ public sealed partial class ChangesView : UserControl
     private ChangesFileRow[] SelectedFiles() =>
         (_selectedFile?.Staged == true ? StagedList : UnstagedList).SelectedItems.OfType<ChangesFileRow>().ToArray();
 
+    private string? displayedPatch;
     private async Task SelectAsync(ChangesFileRow? file)
     {
         _diffRequest?.Cancel();
+        bool retain = file != null && file == _selectedFile && displayedPatch != null && !IsImage(file);
         _selectedFile = file;
         _canDiscard = file is { Staged: false, File.Conflict: false } && _repository is { } current &&
             !Directory.Exists(Path.Combine(current.Root, file.File.Path));
         _canOpenFile = file is not null && _repository is { } workspace && File.Exists(Path.Combine(workspace.Root, file.File.Path));
-        ClearPreview();
+        if (!retain) ClearPreview();
         if (file is null || _repository is not { } repo)
             return;
 
         using var request = new CancellationTokenSource();
         _diffRequest = request;
-        FileTitle.Text = file.Name;
-        FileSubtitle.Text = (file.Staged ? L.Text("已暂存 · ") : L.Text("未暂存 · ")) + file.File.Path;
-        FileSubtitle.Visibility = Visibility.Visible;
-        ToolTipService.SetToolTip(FileTitle, file.Description);
-        EmptyText.Text = L.Text("正在读取差异…");
+        UpdateActions();
+        void PrepareHeader()
+        {
+            FileTitle.Text = file.Name;
+            FileSubtitle.Text = (file.Staged ? L.Text("已暂存 · ") : L.Text("未暂存 · ")) + file.File.Path;
+            FileSubtitle.Visibility = Visibility.Visible;
+            ToolTipService.SetToolTip(FileTitle, file.Description);
+            ToolTipService.SetToolTip(FileSubtitle, null);
+            EmptyText.Text = L.Text("正在读取差异…");
+        }
+        // A no-op refresh also preserves the legacy encoding warning or empty-diff message.
+        if (!retain) PrepareHeader();
         try
         {
             if (IsImage(file))
@@ -243,15 +255,24 @@ public sealed partial class ChangesView : UserControl
             }
             var (patch, utf8) = await repo.WorkingPreviewAsync(file.File.Path, file.Staged, request.Token);
             request.Token.ThrowIfCancellationRequested();
+            if (retain && displayedPatch == patch && utf8 == _utf8Patch) return;
+            if (retain)
+            {
+                PrepareHeader();
+                _diff = null;
+                Preview.ItemsSource = null;
+                UpdateMatches();
+                PreviewEmpty.Visibility = Visibility.Visible;
+            }
             _utf8Patch = utf8;
             if (!utf8)
             {
                 FileSubtitle.Text = L.Text("旧编码预览 · 请按整个文件暂存或撤回") + "  ·  " + file.File.Path;
                 ToolTipService.SetToolTip(FileSubtitle, FileSubtitle.Text);
             }
-            else ToolTipService.SetToolTip(FileSubtitle, null);
             if (patch.Length > 600_000)
             {
+                displayedPatch = null;
                 _largePatch = patch;
                 EmptyText.Text = L.Format($"此差异包含 {patch.Count(c => c == '\n'):N0} 行");
                 LoadLarge.Visibility = Visibility.Visible;
@@ -264,6 +285,7 @@ public sealed partial class ChangesView : UserControl
         {
             if (!request.IsCancellationRequested)
             {
+                ClearPreview();
                 EmptyText.Text = L.Text("无法读取文件差异");
                 ShowError(ex);
             }
@@ -277,6 +299,7 @@ public sealed partial class ChangesView : UserControl
 
     private void ClearPreview()
     {
+        displayedPatch = null;
         _diff = null;
         _largePatch = null;
         ImagePreview.Content = null;
@@ -295,6 +318,7 @@ public sealed partial class ChangesView : UserControl
 
     private void DisplayPatch(string patch)
     {
+        displayedPatch = patch.Length <= 600_000 ? patch : null;
         _largePatch = null;
         LoadLarge.Visibility = Visibility.Collapsed;
         _diff = ChangesDiff.Parse(patch, _utf8Patch);
@@ -350,7 +374,7 @@ public sealed partial class ChangesView : UserControl
         IsEnabled = !_writing;
         var operation = _snapshot?.Operation;
         AmendBox.IsEnabled = _snapshot?.HasHead == true && (operation is null || _snapshot.RebaseEdit);
-        RecentMessages.IsEnabled = _snapshot?.HasHead == true;
+        RecentMessages.IsEnabled = _snapshot != null;
         var canCommit = AmendBox.IsChecked == true || _snapshot?.Changes.Any(x => x.Staged) == true;
         CommitButton.Content = AmendBox.IsChecked == true ? L.Text("修订提交") : L.Text("提交");
         CommitButton.IsEnabled = canCommit && !string.IsNullOrWhiteSpace(SubjectBox.Text) &&
@@ -377,11 +401,11 @@ public sealed partial class ChangesView : UserControl
         ToggleHunk.Content = L.Format($"{verb}区块");
         ToggleLine.Content = L.Format($"{verb}所选行");
         var (hunk, offsets) = SelectedLines();
-        ToggleHunk.IsEnabled = _diff?.CanPatch(hunk) == true;
+        ToggleHunk.IsEnabled = _diffRequest == null && _diff?.CanPatch(hunk) == true;
         CopyHunk.IsEnabled = ToggleHunk.IsEnabled;
         TrackWorkingHunk.IsEnabled = !conflict && !image && _diff?.Lines.Any(l => l.Hunk >= 0) == true;
         TrackWorkingLines.IsEnabled = TrackWorkingHunk.IsEnabled && Preview.SelectedItems.Count > 0;
-        ToggleLine.IsEnabled = _diff?.CanPatchLines(hunk) == true && offsets.Count > 0;
+        ToggleLine.IsEnabled = _diffRequest == null && _diff?.CanPatchLines(hunk) == true && offsets.Count > 0;
     }
 
     private void PreviewSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateActions();
@@ -549,12 +573,27 @@ public sealed partial class ChangesView : UserControl
 
     private async void RecentMessagesClicked(object sender, RoutedEventArgs e)
     {
-        if (_repository is not { } repo || _snapshot?.HasHead != true) return;
+        if (_repository is not { } repo) return;
         try
         {
-            var commits = await repo.HistoryAsync("HEAD", take: 12);
+            var commits = _snapshot?.HasHead == true ? await repo.HistoryAsync("HEAD", take: 12) : [];
             if (_repository != repo || RecentMessages.XamlRoot is null) return;
             var menu = new MenuFlyout();
+            var templates = ClientSettings.Load().CommitTemplates;
+            foreach (var (name, text) in templates.Concat(new Dictionary<string, string>
+                { ["feat"] = "feat: ", ["fix"] = "fix: ", ["docs"] = "docs: " }))
+            {
+                var suggestion = new MenuFlyoutItem { Text = L.Text("模板") + "  ·  " + name };
+                ToolTipService.SetToolTip(suggestion, text);
+                suggestion.Click += (_, _) =>
+                {
+                    CommitMessage = string.IsNullOrWhiteSpace(CommitMessage) ? text : text + "\n\n" + CommitMessage;
+                    SubjectBox.Focus(FocusState.Programmatic);
+                    SubjectBox.SelectionStart = SubjectBox.Text.Length;
+                };
+                menu.Items.Add(suggestion);
+            }
+            if (commits.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
             foreach (var commit in commits)
             {
                 var message = commit.Body.Length == 0 ? commit.Subject : $"{commit.Subject}\n\n{commit.Body}";

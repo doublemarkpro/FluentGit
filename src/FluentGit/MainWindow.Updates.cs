@@ -44,8 +44,12 @@ internal sealed partial class MainWindow
         string? verified = null;
         bool launchInstaller = false;
         bool handedOff = false;
+        bool downloadNext = false;
+        int attempt = 0;
         async Task LoadAsync(bool download)
         {
+            var current = ++attempt;
+            downloadNext = download;
             dialog.IsPrimaryButtonEnabled = false;
             dialog.CloseButtonText = L.Text("取消");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
@@ -59,7 +63,12 @@ internal sealed partial class MainWindow
                     progress.IsIndeterminate = release.InstallerSize <= 0;
                     progress.Visibility = Visibility.Visible;
                     statusText.Text = L.Text("正在下载并校验安装包…");
-                    var meter = new Progress<int>(p => { if (!cancellation.IsCancellationRequested) { progress.IsIndeterminate = false; progress.Value = p; } });
+                    var meter = new Progress<int>(p =>
+                    {
+                        if (cancellation.IsCancellationRequested || current != attempt) return;
+                        progress.IsIndeterminate = false;
+                        progress.Value = p;
+                    });
                     verified = await release.DownloadAsync(Releases, downloadFolder.FullName, meter, timeout.Token);
                     if (cancellation.IsCancellationRequested) return;
                     statusText.Text = L.Text("下载完成，SHA256 校验通过。");
@@ -67,6 +76,9 @@ internal sealed partial class MainWindow
                 }
                 else
                 {
+                    release = null;
+                    dialog.Title = L.Text("检查更新");
+                    statusRow.ColumnSpacing = 10;
                     ring.IsActive = true; ring.Visibility = Visibility.Visible;
                     dialog.PrimaryButtonText = "";
                     releaseLink.Visibility = details.Visibility = Visibility.Collapsed;
@@ -83,6 +95,7 @@ internal sealed partial class MainWindow
                         notes.Text = displayNotes;
                         details.Visibility = notes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                         releaseLink.NavigateUri = release.Page; releaseLink.Visibility = Visibility.Visible;
+                        downloadNext = release.CanDownload;
                         dialog.PrimaryButtonText = release.CanDownload ? L.Text("下载安装包") : "";
                         if (!release.CanDownload) statusText.Text += "\n" + L.Text("未找到可校验的 Windows x64 安装包，请打开发布页查看可用文件。");
                     }
@@ -100,10 +113,20 @@ internal sealed partial class MainWindow
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException)
             {
                 if (cancellation.IsCancellationRequested) return;
-                statusText.Text = (download ? L.Text("下载安装包失败。") : L.Text("无法从 GitHub 检查更新。")) + "\n" + e.Message;
+                // A replaced or removed release may have a new digest, size or asset name.
+                // Fetch fresh metadata in that case. Retry network failures on the same version.
+                if (download && e is InvalidDataException or HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound })
+                    downloadNext = false;
+                string reason = e switch
+                {
+                    OperationCanceledException => L.Text("连接超时，请检查网络后重试。"),
+                    HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded } when download => L.Text("下载中断，安装包不完整。"),
+                    _ => e.Message
+                };
+                statusText.Text = (download ? L.Text("下载安装包失败。") : L.Text("无法从 GitHub 检查更新。")) + "\n" + reason;
                 releaseLink.NavigateUri = release?.Page ?? new Uri($"https://github.com/{PublishedRelease.Repository}/releases");
                 releaseLink.Visibility = Visibility.Visible;
-                dialog.PrimaryButtonText = L.Text("重试");
+                dialog.PrimaryButtonText = downloadNext ? L.Text("重新下载") : L.Text("重新检查");
             }
             finally
             {
@@ -121,7 +144,7 @@ internal sealed partial class MainWindow
         {
             if (verified != null) { launchInstaller = true; return; }
             args.Cancel = true;
-            operation = LoadAsync(release?.CanDownload == true);
+            operation = LoadAsync(downloadNext);
         };
         dialog.Closing += (_, _) => cancellation.Cancel();
         void OnClosed(object sender, WindowEventArgs args) { cancellation.Cancel(); dialog.Hide(); }
@@ -145,8 +168,16 @@ internal sealed partial class MainWindow
                 checkingForUpdates = false;
                 if (!handedOff && downloadFolder != null)
                 {
-                    if (verified != null) File.Delete(verified);
-                    downloadFolder.Delete();
+                    try
+                    {
+                        if (verified != null) File.Delete(verified);
+                        downloadFolder.Delete();
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        // A transient lock on the private temp folder must not break dialog cancellation.
+                        Debug.WriteLine(e.Message);
+                    }
                 }
             }
         }

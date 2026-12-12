@@ -266,6 +266,13 @@ public sealed partial class HistoryView
         var menu = new MenuFlyout();
         if (_comparison is { } comparison && _repository is { } comparedRepo && SelectedFile is { } comparedFile)
         {
+            MenuItem(menu, L.Text("十六进制对比…"), () =>
+            {
+                ProfessionalPane.Binary(this, comparedRepo, comparison.LeftHash,
+                    comparedFile.Mark == "A" ? null : comparedFile.OriginalPath ?? comparedFile.Path,
+                    comparison.RightHash, comparedFile.Mark == "D" ? null : comparedFile.Path);
+                return Task.CompletedTask;
+            });
             MenuItem(menu, L.Text("使用外部差异工具…"), () =>
                 ExternalTools.DiffComparisonAsync(comparedRepo, comparison, new(comparedFile.Path, comparedFile.Status, comparedFile.OriginalPath)));
             MenuItem(menu, L.Text("复制文件路径"), () => { Copy(comparedFile.Path); return Task.CompletedTask; });
@@ -289,6 +296,8 @@ public sealed partial class HistoryView
         MenuItem(menu, L.Text("复制文件路径"), () => { Copy(file.Path); return Task.CompletedTask; });
         if (_repository is { } repository)
         {
+            MenuItem(menu, L.Text("文件时间轴…"), async () =>
+                ProfessionalPane.Timeline(this, repository, await SourceAsync(), file.Path));
             MenuItem(menu, L.Text("对此文件运行自定义操作…"), () => RunCustomAsync(repository, commit.Hash, file.Path));
             async Task<string> SourceAsync() => IsStash(commit) ? await repository.StashFileRevisionAsync(commit.Hash, file.Path) : commit.Hash;
             MenuItem(menu, L.Text("在外部编辑器中打开…"), async () =>

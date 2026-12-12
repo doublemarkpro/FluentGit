@@ -54,9 +54,11 @@ internal sealed partial class SimpleModeView : Grid
     {
         if (state?.Branch != next.Branch || state.Detached != next.Detached)
         {
+            FlushDraft();
             selected.Clear();
             known.Clear();
             customNote = receipt = selectedVersion = remote = null;
+            customNote = Local.Drafts.GetValueOrDefault(next.Branch);
             versionTerm = "";
             attributeSource = null;
             uploadOnSave = false;
@@ -119,11 +121,10 @@ internal sealed partial class SimpleModeView : Grid
         }
         if (remote != null)
         {
-            var branch = snapshot.Branches.FirstOrDefault(b => b.Current && b.UpstreamRemote == remote && !b.UpstreamGone);
-            var status = (branch?.Behind > 0 ? $"  ↓{branch.Behind}" : "") + (branch?.Ahead > 0 ? $"  ↑{branch.Ahead}" : "");
-            var destination = Label(remote + " / " + GitRepository.UploadBranch(snapshot, remote) + status, 12, Muted);
+            var status = GitRepository.DescribeSync(snapshot, remote);
+            var destination = Label(status + "  ·  " + remote + " / " + GitRepository.UploadBranch(snapshot, remote), 12, Muted);
             destination.HorizontalAlignment = HorizontalAlignment.Right;
-            ToolTipService.SetToolTip(destination, destination.Text);
+            ToolTipService.SetToolTip(destination, destination.Text + "\n" + L.Text("按上次获取的远程记录显示。"));
             Place(navigation, destination, column: 1);
             if (snapshot.Remotes.Count > 1)
             {
@@ -139,8 +140,21 @@ internal sealed partial class SimpleModeView : Grid
             ToolTipService.SetToolTip(sync, L.Text("先检查待接收和待上传的版本，确认后才同步。"));
             actions.Children.Add(sync);
         }
-        else actions.Children.Add(ActionButton(L.Text("添加远程"), "\uE710", addRemote, true));
+        else
+        {
+            var local = Label(GitRepository.DescribeSync(snapshot, null), 12, Muted);
+            local.HorizontalAlignment = HorizontalAlignment.Right;
+            Place(navigation, local, column: 1);
+            actions.Children.Add(ActionButton(L.Text("添加远程"), "\uE710", addRemote, true));
+        }
         actions.Children.Add(IconButton(L.Text("刷新"), "\uE72C", async (_, _) => await refresh()));
+        var extra = IconButton(L.Text("工程工具"), "\uE712", (_, _) => { });
+        var tools = new MenuFlyout();
+        tools.Items.Add(Item(L.Text("工程体检…"), () => (Parent as RepositoryPage)?.HealthAsync() ?? Task.CompletedTask));
+        tools.Items.Add(Item(L.Text("本地快照…"), () => (Parent as RepositoryPage)?.SnapshotsAsync() ?? Task.CompletedTask));
+        tools.Items.Add(Item(L.Text("收藏与备注…"), OpenMarksAsync));
+        extra.Flyout = tools;
+        actions.Children.Add(extra);
         Place(navigation, actions, column: 2);
         // Measure the localized captions once with their real font metrics. Keep
         // sync, refresh and the active section visible even on a zoomed window.

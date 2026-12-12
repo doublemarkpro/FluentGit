@@ -33,6 +33,7 @@ internal sealed partial class MainWindow
         Detail(manifest.Commit);
         Detail(package.HasLocalTag ? L.Text("本地标签与源码提交一致。") : L.Text("本地尚无此标签，发布前请在上方提交上创建并推送标签。"));
         Detail(package.DirectoryPath);
+        Detail(editor.CatalogStatus);
         Detail(L.Text("编译产物与 SHA256"), true);
         var list = new StackPanel { Spacing = 6 };
         foreach (var file in manifest.Artifacts)

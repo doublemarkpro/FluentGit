@@ -14,6 +14,8 @@ public sealed class BatchFetchTarget
     public int Worktrees { get; internal set; } = 1;
     internal string Common { get; }
     internal string Endpoint { get; }
+    public string AddressHash => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(Endpoint + "\0" + Branch)));
 
     // Do not expose credentials, access tokens or URL parameters in the dashboard.
     public string Address => Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri) && !uri.IsFile

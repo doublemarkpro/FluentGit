@@ -63,7 +63,7 @@ internal static class BatchFetchDialog
         dialog.PrimaryButtonClick += async (_, e) =>
         {
             e.Cancel = true;
-            if (attempted) return;
+            if (running || request.IsCancellationRequested) return;
             var targets = choices.Where(row => row.Value.Check.IsChecked == true).Select(row => row.Key).ToArray();
             if (targets.Length == 0) return;
             running = attempted = true;
@@ -73,6 +73,7 @@ internal static class BatchFetchDialog
             all.Visibility = Visibility.Collapsed;
             progress.Visibility = Visibility.Visible;
             progress.Maximum = targets.Length;
+            progress.Value = 0;
             int done = 0;
             state.Text = L.Format($"正在获取 {done}/{targets.Length}");
             foreach (var row in choices.Values)
@@ -94,6 +95,13 @@ internal static class BatchFetchDialog
                 int canceled = results.Count(r => r.Canceled);
                 int failed = results.Count(r => r.Error != null);
                 state.Text = L.Format($"成功 {results.Count - failed - canceled} · 失败 {failed} · 取消 {canceled}");
+                if (failed > 0 && !request.IsCancellationRequested)
+                {
+                    foreach (var item in results)
+                        choices[item.Target].Check.IsChecked = item.Error != null && !item.Canceled;
+                    dialog.PrimaryButtonText = L.Text("重试失败项");
+                    dialog.IsPrimaryButtonEnabled = true;
+                }
             }
             catch (Exception ex) { state.Text = ex.Message; }
             finally

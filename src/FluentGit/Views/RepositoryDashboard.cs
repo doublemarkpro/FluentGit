@@ -9,7 +9,8 @@ namespace FluentGit.Views;
 
 internal sealed class RepositoryDashboard : StackPanel
 {
-    private readonly ComboBox source = new() { ItemsSource = new[] { L.Text("最近打开"), L.Text("统计仓库") }, SelectedIndex = 0 };
+    private readonly ComboBox source = new() { MaxWidth = 190 };
+    private readonly string[] groups;
     private readonly ComboBox filter = new()
     {
         ItemsSource = new[] { L.Text("全部状态"), L.Text("本地改动"), L.Text("待推送"), L.Text("待接收"), L.Text("有冲突"), L.Text("不可用") },
@@ -33,6 +34,10 @@ internal sealed class RepositoryDashboard : StackPanel
         this.window = window;
         this.recent = recent;
         this.reloadHome = reloadHome;
+        groups = window.Settings.ActivityGroups().Select(g => g.Key).ToArray();
+        source.ItemsSource = new[] { L.Text("最近打开"), L.Text("统计仓库"), L.Text("收藏仓库") }
+            .Concat(groups.Select(g => L.Text("项目组") + " · " + (g.Length == 0 ? L.Text("未分组") : g))).ToArray();
+        source.SelectedIndex = 0;
         Spacing = 8;
         var header = new Grid { ColumnSpacing = 8 };
         header.ColumnDefinitions.Add(StarCol()); header.ColumnDefinitions.Add(AutoCol());
@@ -41,6 +46,8 @@ internal sealed class RepositoryDashboard : StackPanel
         title.Children.Add(progress);
         Place(header, title);
         var actions = Row(4);
+        actions.Children.Add(IconButton(L.Text("活动仪表盘"), "\uE9D2",
+            async (_, _) => await window.InsightsAsync()));
         Chrome.Name(fetch, L.Text("批量获取"));
         fetch.Click += async (_, _) => await window.RunAsync(L.Text("批量获取"), FetchAsync);
         actions.Children.Add(fetch);
@@ -117,21 +124,34 @@ internal sealed class RepositoryDashboard : StackPanel
             list.Children.Clear();
             rows.Clear();
             complete = matches = 0;
-            bool activity = source.SelectedIndex == 1;
             var settings = window.Settings;
-            var paths = activity ? settings.ActivityGroups().SelectMany(group => group.Select(p => p.Key)).ToArray() : recent.Paths.ToArray();
+            int index = source.SelectedIndex;
+            IEnumerable<string> scope = index switch
+            {
+                1 => settings.ActivityGroups().SelectMany(group => group.Select(p => p.Key)),
+                2 => settings.FavoriteProjects,
+                >= 3 => settings.ActivityRepositories.Where(p => string.Equals(p.Value.Group, groups[index - 3],
+                    StringComparison.OrdinalIgnoreCase)).Select(p => p.Key),
+                _ => recent.Paths
+            };
+            var paths = scope.OrderByDescending(settings.FavoriteProjects.Contains).ToArray();
             foreach (string path in paths)
             {
                 string alias = settings.ActivityRepositories.GetValueOrDefault(path)?.Alias ?? "";
                 var row = new Entry(path, alias, window, Refresh);
-                if (!activity)
+                var menu = new MenuFlyout();
+                bool pinned = settings.FavoriteProjects.Contains(path);
+                menu.Items.Add(Item(pinned ? L.Text("取消收藏") : L.Text("收藏仓库"), () =>
                 {
-                    var menu = new MenuFlyout();
+                    if (!settings.FavoriteProjects.Remove(path)) settings.FavoriteProjects.Add(path);
+                    settings.Save(); Refresh();
+                    return Task.CompletedTask;
+                }));
+                if (index == 0)
                     menu.Items.Add(Item(L.Text("从最近列表移除"), () => { recent.Forget(path); reloadHome(); return Task.CompletedTask; }));
-                    var more = IconButton(L.Text("仓库选项"), "\uE712", (_, _) => { });
-                    more.Flyout = menu;
-                    Place(row, more, column: 1);
-                }
+                var more = IconButton(L.Text("仓库选项"), "\uE712", (_, _) => { });
+                more.Flyout = menu;
+                Place(row, more, column: 1);
                 rows.Add(row);
                 Filter(row);
                 list.Children.Add(row);
@@ -148,6 +168,7 @@ internal sealed class RepositoryDashboard : StackPanel
                 {
                     var status = await GitRepository.ReadDashboardAsync(entry.Root, token);
                     if (token.IsCancellationRequested) return;
+                    if (status.Error == null) window.Settings.ObserveDirty(status, DateTimeOffset.UtcNow);
                     entry.Display(status);
                     complete++;
                     if (entry.Visibility == Visibility.Visible) matches--;
@@ -190,6 +211,7 @@ internal sealed class RepositoryDashboard : StackPanel
         progress.Text = complete < rows.Count ? L.Format($"读取中 {complete}/{rows.Count}") : $"{matches} / {rows.Count}";
         empty.Visibility = matches == 0 ? Visibility.Visible : Visibility.Collapsed;
         empty.Text = complete < rows.Count ? L.Text("正在读取仓库状态…") : rows.Count > 0 ? L.Text("没有符合条件的仓库") :
+            source.SelectedIndex == 2 ? L.Text("从仓库选项中选择“收藏仓库”即可固定常用项目。") :
             source.SelectedIndex == 1 ? L.Text("请先在提交统计中添加仓库。") : L.Text("打开过的仓库会显示在这里。");
     }
 
@@ -215,7 +237,7 @@ internal sealed class RepositoryDashboard : StackPanel
             content.RowDefinitions.Add(AutoRow()); content.RowDefinitions.Add(AutoRow());
             var location = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
             location.ColumnDefinitions.Add(AutoCol()); location.ColumnDefinitions.Add(StarCol());
-            Place(location, Icon("\uE8B7", 18, Green));
+            Place(location, Icon(window.Settings.FavoriteProjects.Contains(path) ? "\uE735" : "\uE8B7", 18, Green));
             var identity = new StackPanel { Spacing = 2 };
             var heading = new Grid { ColumnSpacing = 8 };
             heading.ColumnDefinitions.Add(AutoCol()); heading.ColumnDefinitions.Add(StarCol());

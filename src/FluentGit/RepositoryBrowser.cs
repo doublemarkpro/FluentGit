@@ -142,13 +142,19 @@ internal sealed partial class RepositoryBrowser : Grid
         {
             if (list.SelectedItem is TreeEntry e) await window.RunAsync(L.Text("文件历史"), () => pathHistory(rev,e.Path,false));
         });
+        var timeline = IconButton(L.Text("文件时间轴"), "\uE9D2", (_, _) =>
+        {
+            if (list.SelectedItem is TreeEntry { Type: "blob" } file)
+                ProfessionalPane.Timeline(this, repo, rev, file.Path);
+        });
         controls.Children.Add(showFile); controls.Children.Add(showBlame); controls.Children.Add(fileHistory);
+        controls.Children.Add(timeline);
         controls.Children.Add(encoding);
         ToolTipService.SetToolTip(showFile, L.Text("内容"));
         ToolTipService.SetToolTip(showBlame, L.Text("逐行追溯"));
         fileActions.SizeChanged += (_, args) =>
         {
-            bool compact = args.NewSize.Width < 460 * Math.Max(1, location.FontSize / 13);
+            bool compact = args.NewSize.Width < 500 * Math.Max(1, location.FontSize / 13);
             foreach (var button in new[] { showFile, showBlame })
             {
                 ((StackPanel)button.Content).Children[1].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
@@ -164,7 +170,7 @@ internal sealed partial class RepositoryBrowser : Grid
         Place(content, fileActions, column: 1);
         list.SelectionChanged += async (_, _) =>
         {
-            encoding.IsEnabled = fileHistory.IsEnabled = showFile.IsEnabled = showBlame.IsEnabled = list.SelectedItem is TreeEntry { Type: "blob" };
+            timeline.IsEnabled = encoding.IsEnabled = fileHistory.IsEnabled = showFile.IsEnabled = showBlame.IsEnabled = list.SelectedItem is TreeEntry { Type: "blob" };
             if (list.SelectedItem is TreeEntry next && selectedFile != next.Path) encoding.SelectedIndex = 0;
             if (list.SelectedItem is TreeEntry { Type: "tree" } folder)
             {
@@ -174,7 +180,7 @@ internal sealed partial class RepositoryBrowser : Grid
             else await window.RunAsync(L.Text("读取文件"), () => ShowAsync(false));
         };
         Place(content, list, 1); Place(content, scroll, 1, 1); Place(this, content, 1);
-        encoding.IsEnabled = fileHistory.IsEnabled = showFile.IsEnabled = showBlame.IsEnabled = false;
+        timeline.IsEnabled = encoding.IsEnabled = fileHistory.IsEnabled = showFile.IsEnabled = showBlame.IsEnabled = false;
         if (selectedFile is not null) list.SelectedItem = entries.FirstOrDefault(e => e.Path == selectedFile);
     }
 

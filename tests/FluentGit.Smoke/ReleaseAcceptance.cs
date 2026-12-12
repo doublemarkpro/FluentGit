@@ -3,19 +3,26 @@ using FluentGit.Core;
 
 internal static class ReleaseAcceptance
 {
-    private sealed class AssetFeed(bool corrupt, bool sidecar, HttpStatusCode? limited = null) : HttpMessageHandler
+    private sealed class AssetFeed(bool corrupt, bool sidecar, HttpStatusCode? limited = null,
+        Func<HttpResponseMessage>? firstDownload = null, string? checksum = null) : HttpMessageHandler
     {
         internal const string Name = "FluentGit-2.0.0-preview.3-win-x64-setup.exe";
         internal static readonly byte[] Payload = "FluentGit update test"u8.ToArray();
         private static readonly string Hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Payload));
+        public int Attempts { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string url = request.RequestUri!.AbsoluteUri;
             const string download = $"https://github.com/doublemarkpro/FluentGit/releases/download/v2.0.0-preview.3/{Name}";
             HttpContent content;
-            if (url == download + ".sha256") content = new StringContent($"{Hash}  {Name}\n");
-            else if (url == download) content = new ByteArrayContent(corrupt ? new byte[Payload.Length] : Payload);
+            if (url == download + ".sha256") content = new StringContent(checksum ?? $"{Hash}  {Name}\n");
+            else if (url == download)
+            {
+                if (request.Method == HttpMethod.Get && ++Attempts == 1 && firstDownload != null)
+                    return Task.FromResult(firstDownload());
+                content = new ByteArrayContent(corrupt ? new byte[Payload.Length] : Payload);
+            }
             else if (url == "https://github.com/doublemarkpro/FluentGit/releases.atom" && limited != null)
                 content = new StringContent("""
                     <feed xmlns="http://www.w3.org/2005/Atom">
@@ -39,6 +46,90 @@ internal static class ReleaseAcceptance
             else throw new Exception("Unexpected release asset URL: " + url);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
+    }
+
+    private sealed class BrokenStream(bool eof) : MemoryStream(AssetFeed.Payload)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            if (Position == 0) return base.ReadAsync(buffer[..5], token);
+            if (eof) return ValueTask.FromResult(0);
+            throw new HttpIOException(HttpRequestError.ResponseEnded, "Connection closed mid-download");
+        }
+    }
+
+    private sealed class Meter(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
+    private static async Task CheckRecoveryAsync()
+    {
+        var folder = Directory.CreateTempSubdirectory("fluentgit-recovery-test-");
+        try
+        {
+            var destination = Path.Combine(folder.FullName, AssetFeed.Name);
+            foreach (string fault in new[] { "disconnect", "eof", "cancel", "partial", "length", "digest" })
+            {
+                var transport = new AssetFeed(false, true, firstDownload: () =>
+                    new HttpResponseMessage(fault == "partial" ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
+                    {
+                        Content = fault switch
+                        {
+                            "digest" => new ByteArrayContent(new byte[AssetFeed.Payload.Length]),
+                            "length" => new ByteArrayContent(AssetFeed.Payload[..5]),
+                            _ => new StreamContent(new BrokenStream(fault == "eof"))
+                        }
+                    });
+                using var client = new HttpClient(transport);
+                var release = await PublishedRelease.LatestAsync(client, "1.2.0", previews: true)
+                    ?? throw new Exception("Missing recovery test release");
+                File.WriteAllText(destination, "previous");
+                using var cancel = new CancellationTokenSource();
+                var readings = new List<int>();
+                var meter = new Meter(percent =>
+                {
+                    readings.Add(percent);
+                    if (fault == "cancel" && percent > 0) cancel.Cancel();
+                });
+                try
+                {
+                    await release.DownloadAsync(client, folder.FullName, meter, cancel.Token);
+                    throw new Exception($"Accepted {fault} download");
+                }
+                catch (OperationCanceledException) when (fault == "cancel" && cancel.IsCancellationRequested) { }
+                catch (HttpIOException) when (fault == "disconnect") { }
+                catch (EndOfStreamException) when (fault == "eof") { }
+                catch (InvalidDataException) when (fault is "partial" or "length" or "digest") { }
+                if (folder.GetFiles().Length != 1 || File.ReadAllText(destination) != "previous" || readings.Contains(100))
+                    throw new Exception($"Incomplete {fault} download persisted or reported success");
+                if (fault is "disconnect" or "eof" or "cancel" && readings.Count == 0)
+                    throw new Exception($"Fault {fault} was not injected during transfer");
+                readings.Clear();
+                var path = await release.DownloadAsync(client, folder.FullName, new Meter(readings.Add), default);
+                if (transport.Attempts != 2 || path != destination || !File.ReadAllBytes(path).SequenceEqual(AssetFeed.Payload) ||
+                    folder.GetFiles().Length != 1 || readings.LastOrDefault() != 100)
+                    throw new Exception($"Failed clean retry following {fault}");
+                File.Delete(path);
+            }
+            foreach (var checksum in new[] { "bad  " + AssetFeed.Name, new string('a', 64) + "  wrong.exe" })
+            {
+                var handler = new AssetFeed(false, true, checksum: checksum);
+                using var client = new HttpClient(handler);
+                var release = await PublishedRelease.LatestAsync(client, "1.2.0", previews: true);
+                try
+                {
+                    await release!.DownloadAsync(client, folder.FullName, null, default);
+                    throw new Exception("Accepted malformed or mismatched SHA256 sidecar");
+                }
+                catch (InvalidDataException) { }
+                if (handler.Attempts != 0 || folder.GetFiles().Length != 0)
+                    throw new Exception("Downloaded executable despite invalid sidecar");
+            }
+        }
+        finally { folder.Delete(true); }
+        Console.WriteLine("PASS update interruption, early EOF, cancellation, partial responses, size and checksum errors, cleanup and verified retry");
     }
 
     private static async Task CheckDownloadsAsync()
@@ -150,6 +241,7 @@ internal static class ReleaseAcceptance
         try { await PublishedRelease.LatestAsync(limited, "1.0.0"); throw new Exception("HTTP error ignored."); }
         catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Forbidden) { }
         await CheckDownloadsAsync();
+        await CheckRecoveryAsync();
         Console.WriteLine("PASS language catalog, preserved user text and GitHub release status/version comparisons");
     }
 }

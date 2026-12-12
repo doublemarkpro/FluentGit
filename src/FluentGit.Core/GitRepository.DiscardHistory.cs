@@ -8,6 +8,8 @@ public sealed class DiscardCopy
         => (Owner, Id, Path, Created, Length) = (owner, id, path, created, length);
 
     internal GitRepository Owner { get; }
+    // Pinned version or snapshot bytes remain in memory until this restore review is released.
+    internal byte[]? Pinned { get; init; }
     internal string Id { get; }
     public string Path { get; }
     public DateTime Created { get; }
@@ -106,8 +108,13 @@ public sealed partial class GitRepository
 
     private static async Task<DiscardPreview> PreviewDiscardFileAsync(string file, CancellationToken token)
     {
-        const int limit = 32768;
         await using var stream = OpenDiscardFile(file);
+        return await PreviewDiscardStreamAsync(stream, token).ConfigureAwait(false);
+    }
+
+    private static async Task<DiscardPreview> PreviewDiscardStreamAsync(Stream stream, CancellationToken token)
+    {
+        const int limit = 32768;
         var bytes = new byte[Math.Min(limit, stream.Length)];
         await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
         stream.Position = 0;
@@ -121,10 +128,11 @@ public sealed partial class GitRepository
 
     public async Task<DiscardRestore> ReviewRestoreAsync(DiscardCopy copy, CancellationToken token = default)
     {
-        var saved = SavedFile(copy);
+        if (copy.Owner != this) throw RestoreChanged();
         var target = RestoreTarget(copy);
         var state = await RestoreStateAsync(copy.Path, token).ConfigureAwait(false);
-        var preview = await PreviewDiscardFileAsync(saved, token).ConfigureAwait(false);
+        await using Stream source = copy.Pinned is { } bytes ? new MemoryStream(bytes, false) : OpenDiscardFile(SavedFile(copy));
+        var preview = await PreviewDiscardStreamAsync(source, token).ConfigureAwait(false);
         var current = File.Exists(target) ? await PreviewDiscardFileAsync(target, token).ConfigureAwait(false) : null;
         return new(copy, preview, current, state);
     }
@@ -133,13 +141,15 @@ public sealed partial class GitRepository
         WriteAsync(async () =>
         {
             var copy = review.Copy;
-            var saved = SavedFile(copy);
+            if (copy.Owner != this) throw RestoreChanged();
             var target = RestoreTarget(copy);
             if (review.Identical) return;
+            if (Directory.CreateDirectory(DiscardFolder).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw RestoreChanged();
             var id = NewDiscardId();
             var temp = Path.Combine(DiscardFolder, ".pending-" + id);
             // Never transcode or pass the saved bytes through Git checkout filters.
-            await using var input = OpenDiscardFile(saved);
+            await using Stream input = copy.Pinned is { } bytes ? new MemoryStream(bytes, false) : OpenDiscardFile(SavedFile(copy));
             var staged = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite,
                 FileShare.None, 65536, FileOptions.Asynchronous);
             try
@@ -152,7 +162,7 @@ public sealed partial class GitRepository
                     staged.Position = 0;
                     if (await FingerprintAsync(staged, token).ConfigureAwait(false) != review.Saved.Sha256 ||
                         await RestoreStateAsync(copy.Path, token).ConfigureAwait(false) != review.State) throw RestoreChanged();
-                    SavedFile(copy);
+                    if (copy.Pinned is null) SavedFile(copy);
                     RestoreTarget(copy);
                 }
                 token.ThrowIfCancellationRequested();
