@@ -3,6 +3,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;
 using static FluentGit.Chrome;
@@ -11,6 +13,136 @@ namespace FluentGit;
 
 internal sealed partial class MainWindow
 {
+    internal const string ActivityRepositoryFormat = "FluentGit.ActivityRepositoryPath";
+    private const double MinimumTabWidth = 132, TabScrollButtonWidth = 24, TabSideMargin = 2;
+
+    private void ConfigureTabStrip()
+    {
+        tabs.ColumnDefinitions.Add(AutoCol());
+        tabs.ColumnDefinitions.Add(StarCol());
+        tabs.ColumnDefinitions.Add(AutoCol());
+        tabs.ColumnDefinitions.Add(AutoCol());
+        scrollTabsLeft.Width = scrollTabsRight.Width = TabScrollButtonWidth;
+        scrollTabsLeft.Visibility = scrollTabsRight.Visibility = Visibility.Collapsed;
+        tabScroll.Content = tabList;
+        tabScroll.HorizontalSnapPointsType = SnapPointsType.Mandatory;
+        Place(tabs, scrollTabsLeft);
+        Place(tabs, tabScroll, column: 1);
+        Place(tabs, scrollTabsRight, column: 2);
+        Place(tabs, openTab, column: 3);
+
+        void UpdateButtons()
+        {
+            // BringIntoView scrolls to the tab border and can leave its outer margin offscreen.
+            scrollTabsLeft.IsEnabled = tabScroll.HorizontalOffset > TabSideMargin + .5;
+            scrollTabsRight.IsEnabled = tabScroll.ScrollableWidth - tabScroll.HorizontalOffset > TabSideMargin + .5;
+            scrollTabsLeft.Opacity = scrollTabsLeft.IsEnabled ? 1 : .4;
+            scrollTabsRight.Opacity = scrollTabsRight.IsEnabled ? 1 : .4;
+        }
+        tabScroll.RegisterPropertyChangedCallback(ScrollViewer.ScrollableWidthProperty, (_, _) => UpdateButtons());
+        tabScroll.RegisterPropertyChangedCallback(ScrollViewer.ComputedVerticalScrollBarVisibilityProperty, (_, _) =>
+        {
+            // The expanded scrollbar in the left sidebar needs its own space beside the close buttons.
+            double gutter = tabScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible
+                ? (double)Application.Current.Resources["ScrollBarSize"] + 2 : 0;
+            tabList.Margin = new(0, 0, gutter, 0);
+        });
+        tabScroll.ViewChanged += (_, _) => UpdateButtons();
+        tabs.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (Settings.VerticalTabs || tabScroll.ScrollableWidth <= 0) return;
+            var pointer = e.GetCurrentPoint(tabScroll).Properties;
+            if (pointer.IsHorizontalMouseWheel || pointer.MouseWheelDelta == 0) return;
+            e.Handled = true;
+            ScrollTabs(pointer.MouseWheelDelta < 0 ? 1 : -1);
+        }), true);
+        tabScroll.SizeChanged += (_, _) => RevealCurrentTab();
+    }
+
+    private void FitTabStrip(double available)
+    {
+        int count = tabList.Children.Count;
+        bool overflow = !Settings.VerticalTabs && count > 1 && count * MinimumTabWidth > available;
+        scrollTabsLeft.Visibility = scrollTabsRight.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+        if (Settings.VerticalTabs || count == 0)
+        {
+            tabScroll.Width = double.NaN;
+            return;
+        }
+
+        // When scrolling, use whole tab slots so an isolated close button cannot peek in at either end.
+        if (overflow) available -= 2 * TabScrollButtonWidth;
+        int slots = overflow ? Math.Max(1, (int)(available / MinimumTabWidth)) : count;
+        double slotWidth = Math.Max(0, Math.Floor(available / slots));
+        tabScroll.Width = overflow ? slots * slotWidth : double.NaN;
+        foreach (FrameworkElement tab in tabList.Children)
+        {
+            tab.MaxWidth = Math.Max(0, slotWidth - 2 * TabSideMargin);
+            tab.Width = overflow ? tab.MaxWidth : double.NaN;
+        }
+    }
+
+    private void RevealCurrentTab()
+    {
+        int index = current == null ? -1 : sessions.IndexOf(current);
+        if (Settings.VerticalTabs)
+        {
+            if (index >= 0 && index < tabList.Children.Count)
+                tabList.Children[index].StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            return;
+        }
+        if (scrollTabsLeft.Visibility != Visibility.Visible) return;
+        // Resizing changes the slot width. Snap the old pixel offset to the new grid,
+        // even if the selected tab is already fully visible.
+        double step = TabSlotWidth();
+        if (step <= 0) return;
+        int visible = Math.Max(1, (int)Math.Round(tabScroll.ActualWidth / step));
+        double first = Math.Round(tabScroll.HorizontalOffset / step);
+        if (index >= 0) first = Math.Clamp(first, index - visible + 1, index);
+        tabScroll.ChangeView(Math.Clamp(first * step, 0, tabScroll.ScrollableWidth), null, null, true);
+    }
+
+    private double TabSlotWidth() => tabList.Children.Count == 0 ? 0 :
+        LayoutInformation.GetLayoutSlot((FrameworkElement)tabList.Children[0]).Width;
+
+    private void ScrollTabs(int direction)
+    {
+        double step = TabSlotWidth();
+        if (step <= 0) return;
+        double next = (Math.Round(tabScroll.HorizontalOffset / step) + direction) * step;
+        tabScroll.ChangeView(Math.Clamp(next, 0, tabScroll.ScrollableWidth), null, null, !systemColors.AnimationsEnabled);
+    }
+
+    private void ConfigureActivityRepositoryDrop(Grid target)
+    {
+        target.AllowDrop = true;
+        target.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        bool Accept(DragEventArgs e)
+        {
+            if (!e.DataView.Contains(ActivityRepositoryFormat)) return false;
+            if (target == navigation && (Settings.VerticalTabs || current != null || e.GetPosition(navigation).X < destinationColumn.ActualWidth))
+                return false;
+            e.AcceptedOperation = DataPackageOperation.Link;
+            e.DragUIOverride.Caption = L.Text("在标签页中打开仓库");
+            e.Handled = true;
+            return true;
+        }
+        target.DragOver += (_, e) => Accept(e);
+        target.Drop += async (_, e) =>
+        {
+            if (!Accept(e)) return;
+            var deferral = e.GetDeferral();
+            await RunAsync(L.Text("打开仓库"), async () =>
+            {
+                string? path;
+                try { path = await e.DataView.GetDataAsync(ActivityRepositoryFormat) as string; }
+                finally { deferral.Complete(); }
+                if (path != null && Settings.ActivityRepositories.ContainsKey(path))
+                    await OpenRepositoryAsync(path);
+            });
+        };
+    }
+
     private sealed class TabDragPreview
     {
         private readonly Border[] tabs;
@@ -31,7 +163,7 @@ internal sealed partial class MainWindow
             from = Destination = Array.IndexOf(tabs, source);
             vertical = list.Orientation == Orientation.Vertical;
             press = Axis(pressPoint);
-            size = vertical ? source.ActualHeight : source.ActualWidth;
+            size = End(from) - Start(from);
             stride = size + list.Spacing;
             background = source.Background;
             outline = source.BorderBrush;

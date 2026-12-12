@@ -18,13 +18,13 @@ internal sealed partial class MainWindow : Window
     private readonly Grid destinations = new() { Padding = new(6, 2, 6, 2), ColumnSpacing = 2,
         BorderBrush = Brush(Line), BorderThickness = new(0, 0, 1, 0) };
     private readonly ColumnDefinition brandColumn = new(), destinationColumn = new();
-    private readonly Grid tabs = new() { ColumnSpacing = 2 };
+    private readonly Grid tabs = new();
     private readonly Border branchHost = new() { BorderBrush = Brush(Line), BorderThickness = new(1, 0, 0, 0),
         Padding = new(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border commandHost = new();
     private readonly StackPanel tabList = Row(5);
     private readonly ScrollViewer tabScroll = new();
-    private readonly Button openTab;
+    private readonly Button scrollTabsLeft, scrollTabsRight, openTab;
     private readonly Grid workspaceHost = new(), zoomHost = new();
     private readonly Grid pages = new();
     private FrameworkElement? homePage;
@@ -90,12 +90,13 @@ internal sealed partial class MainWindow : Window
         Place(navigation, branchHost, column: 2); Place(navigation, commandHost, column: 3);
         Place(frame, navigation, 1);
         navigation.SizeChanged += (_, _) => SizeNavigation();
-        tabs.ColumnDefinitions.Add(StarCol());
-        tabs.ColumnDefinitions.Add(AutoCol());
-        tabScroll.Content = tabList;
-        Place(tabs, tabScroll);
+        branchHost.SizeChanged += (_, _) => SizeNavigation();
+        scrollTabsLeft = IconButton(L.Text("向左滚动仓库标签"), "\uE76B", (_, _) => ScrollTabs(-1));
+        scrollTabsRight = IconButton(L.Text("向右滚动仓库标签"), "\uE76C", (_, _) => ScrollTabs(1));
         openTab = IconButton(L.Text("打开仓库 (Ctrl+O)"), "\uE710", async (_, _) => await OpenFolderAsync());
-        Place(tabs, openTab, column: 1);
+        ConfigureTabStrip();
+        ConfigureActivityRepositoryDrop(navigation);
+        ConfigureActivityRepositoryDrop(tabs);
         progress.VerticalAlignment = VerticalAlignment.Bottom;
         progress.IsHitTestVisible = false;
         Place(frame, progress, 1);
@@ -194,7 +195,6 @@ internal sealed partial class MainWindow : Window
         branchHost.Child = current?.BranchIndicator;
         commandHost.Child = current?.Toolbar;
         branchHost.Visibility = commandHost.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
-        SizeNavigation();
         void AddTab(string name, string glyph, bool selected, Action choose, RepositoryPage? session = null, string? shortName = null)
         {
             var group = new Grid { MinHeight = 32 };
@@ -246,9 +246,10 @@ internal sealed partial class MainWindow : Window
             }
             else
             {
+                if (!Settings.VerticalTabs) tab.Margin = new(TabSideMargin, 0, TabSideMargin, 0);
                 AttachTabDrag(tab, button, session, choose);
                 tabList.Children.Add(tab);
-                if (selected) tab.Loaded += (_, _) => tab.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+                if (selected) tab.Loaded += (_, _) => RevealCurrentTab();
             }
         }
         bool activitySelected = activityPage?.Visibility == Visibility.Visible;
@@ -256,6 +257,7 @@ internal sealed partial class MainWindow : Window
         AddTab(L.Text("提交统计"), "\uE787", activitySelected, () => _ = ShowDevelopmentActivityAsync(), shortName: L.Text("统计"));
         foreach (var session in sessions)
             AddTab(TabName(session), "\uE8B7", current == session, () => _ = ActivateAsync(session), session);
+        SizeNavigation();
         UpdateMenus();
     }
     private void Close(RepositoryPage session)
@@ -286,7 +288,8 @@ internal sealed partial class MainWindow : Window
         Title = session.Name + " · FluentGit"; status.Text = L.Text("就绪"); message.IsOpen = false;
         DrawTabs(); await session.RefreshIfChangedAsync();
     }
-    internal async Task OpenAsync(string path) => await RunAsync(L.Text("打开仓库"), async () => await OpenRepositoryAsync(await GitRepository.OpenAsync(path)));
+    private async Task OpenRepositoryAsync(string path) => await OpenRepositoryAsync(await GitRepository.OpenAsync(path));
+    internal Task OpenAsync(string path) => RunAsync(L.Text("打开仓库"), () => OpenRepositoryAsync(path));
     private Task ShowDevelopmentActivityAsync() => RunAsync(L.Text("提交统计"), async () =>
     {
         if (current != null) current.Visibility = Visibility.Collapsed;
@@ -301,7 +304,7 @@ internal sealed partial class MainWindow : Window
     });
     internal Task OpenActivityCommitAsync(ActivityCommit commit) => RunAsync(L.Text("定位提交"), async () =>
     {
-        await OpenRepositoryAsync(await GitRepository.OpenAsync(commit.Root));
+        await OpenRepositoryAsync(commit.Root);
         if (current is { } session && string.Equals(session.Repository.Root, commit.Root, StringComparison.OrdinalIgnoreCase))
             await session.ShowCommitAsync(commit.Hash);
     });
@@ -364,12 +367,12 @@ internal sealed partial class MainWindow : Window
     }
     private async Task OpenFolderAsync() => await RunAsync(L.Text("选择仓库"), async () =>
     {
-        if (await PickFolderAsync() is string folder) await OpenRepositoryAsync(await GitRepository.OpenAsync(folder));
+        if (await PickFolderAsync() is string folder) await OpenRepositoryAsync(folder);
     });
     private async Task OpenPathAsync() => await RunAsync(L.Text("打开仓库"), async () =>
     {
         if (await PromptAsync(L.Text("打开仓库"), L.Text("本地目录"), L.Text("打开"), current?.Repository.Root ?? "") is string path)
-            await OpenRepositoryAsync(await GitRepository.OpenAsync(path));
+            await OpenRepositoryAsync(path);
     });
     internal async Task<bool> DialogAsync(string title, object content, string action)
     {

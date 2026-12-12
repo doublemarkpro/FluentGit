@@ -200,6 +200,8 @@ internal sealed partial class MainWindow
         var owner = vertical ? workspaceHost : navigation;
         if (owner.Children.Contains(tabs)) { DrawTabs(); return; }
         tabList.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
+        // Horizontal snap points include child margins but omit StackPanel.Spacing.
+        tabList.Spacing = vertical ? 5 : 0;
         tabList.VerticalAlignment = vertical ? VerticalAlignment.Top : VerticalAlignment.Center;
         tabs.Width = vertical ? 180 : double.NaN;
         tabs.VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Center;
@@ -208,10 +210,12 @@ internal sealed partial class MainWindow
         tabs.RowDefinitions.Add(vertical ? StarRow() : AutoRow());
         if (vertical) tabs.RowDefinitions.Add(AutoRow());
         Grid.SetRow(openTab, vertical ? 1 : 0);
-        Grid.SetColumn(openTab, vertical ? 0 : 1);
+        Grid.SetColumn(openTab, vertical ? 0 : 3);
+        Grid.SetColumnSpan(openTab, vertical ? 4 : 1);
         openTab.HorizontalAlignment = vertical ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-        Grid.SetColumnSpan(tabScroll, vertical ? 2 : 1);
-        tabScroll.HorizontalScrollBarVisibility = vertical ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        Grid.SetColumn(tabScroll, vertical ? 0 : 1);
+        Grid.SetColumnSpan(tabScroll, vertical ? 4 : 1);
+        tabScroll.HorizontalScrollBarVisibility = vertical ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
         tabScroll.HorizontalScrollMode = vertical ? ScrollMode.Disabled : ScrollMode.Enabled;
         tabScroll.VerticalScrollBarVisibility = vertical ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         var other = vertical ? navigation : workspaceHost;
@@ -230,7 +234,9 @@ internal sealed partial class MainWindow
         double fontScale = Math.Max(1, Settings.InterfaceFontSize / 14);
         bool compact = room < 700 * fontScale;
         double commands = compact ? 6 * RepositoryPage.CompactCommandWidth + 48 : 570 * fontScale;
-        const double minimumTabWidth = 132;
+        double fixedWidth = tabs.Padding.Left + tabs.Padding.Right + openTab.Width;
+        double minimumTabWidth = Settings.VerticalTabs ? MinimumTabWidth
+            : fixedWidth + MinimumTabWidth + (sessions.Count > 1 ? 2 * TabScrollButtonWidth : 0);
         bool compactRowFits = compact && room >= minimumTabWidth + 64 + commands;
         branchHost.MaxWidth = Math.Min(190, room * .22);
         if (compactRowFits)
@@ -240,7 +246,10 @@ internal sealed partial class MainWindow
             current.Toolbar.DefaultLabelPosition = compact ? CommandBarDefaultLabelPosition.Collapsed : CommandBarDefaultLabelPosition.Right;
             current.Toolbar.IsDynamicOverflowEnabled = !compactRowFits;
         }
-        tabs.MaxWidth = Settings.VerticalTabs ? 180 : current == null ? room : Math.Max(minimumTabWidth, room - branchHost.MaxWidth - commands);
+        // Give short branch names' unused space to the tabs once the branch has been measured.
+        double branchWidth = branchHost.ActualWidth > 0 ? Math.Min(branchHost.ActualWidth, branchHost.MaxWidth) : branchHost.MaxWidth;
+        tabs.MaxWidth = Settings.VerticalTabs ? 180 : current == null ? room : Math.Max(minimumTabWidth, room - branchWidth - commands);
+        FitTabStrip(tabs.MaxWidth - fixedWidth);
     }
     private void UpdateZoom()
     {

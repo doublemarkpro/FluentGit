@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Color = Windows.UI.Color;
 using static FluentGit.Chrome;
 
@@ -180,20 +181,38 @@ internal sealed partial class DevelopmentActivityPage : UserControl
         {
             var row = new Grid { ColumnSpacing = 3 };
             row.ColumnDefinitions.Add(StarCol()); row.ColumnDefinitions.Add(AutoCol()); row.ColumnDefinitions.Add(AutoCol());
-            var names = new StackPanel { Spacing = 2 };
-            names.Children.Add(ProjectBadge(path, 13));
-            string folder = Path.GetFileName(path);
-            if (item.Alias.Length != 0 && item.Alias != folder) names.Children.Add(Label(folder, 11, Muted));
-            var check = new CheckBox { IsChecked = item.Selected, Content = names, MinWidth = 0,
+            // Keep each row on one line, including repositories with an alias.
+            string name = ProjectName(path);
+            string folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+            string title = folder.Length > 0 && name != folder ? $"{name} · {folder}" : name;
+            var badge = ProjectBadge(path, 13);
+            badge.CanDrag = true;
+            var check = new CheckBox { IsChecked = item.Selected, Content = badge, MinWidth = 0, Margin = new(0, 0, 4, 0),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-            Chrome.Name(check, ProjectName(path)); ToolTipService.SetToolTip(check, path);
-            check.Click += async (_, _) => await window.RunAsync(L.Text("统计仓库"), async () =>
+            Chrome.Name(check, name);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(check, path);
+            ToolTipService.SetToolTip(check, title + "\n" + path + "\n" + L.Text("拖动仓库名称到标签栏，或右键打开仓库。"));
+            var menu = new MenuFlyout();
+            menu.Items.Add(Item(L.Text("在标签页中打开仓库"), () => window.OpenAsync(path)));
+            check.ContextFlyout = menu;
+            badge.DragStarting += (_, e) =>
+            {
+                e.AllowedOperations = DataPackageOperation.Link;
+                e.Data.RequestedOperation = DataPackageOperation.Link;
+                e.Data.SetData(MainWindow.ActivityRepositoryFormat, path);
+            };
+            void ToggleFromName(object sender, RoutedEventArgs args) => check.IsChecked = check.IsChecked != true;
+            badge.Tapped += ToggleFromName;
+            badge.DoubleTapped += ToggleFromName;
+            async void SelectionChanged(object sender, RoutedEventArgs args) => await window.RunAsync(L.Text("统计仓库"), async () =>
             {
                 Projects[path] = Projects[path] with { Selected = check.IsChecked == true };
                 window.Settings.Save(); await ReloadAsync();
             });
+            check.Checked += SelectionChanged;
+            check.Unchecked += SelectionChanged;
             Place(row, check);
-            var edit = IconButton(L.Text("编辑名称和颜色") + " · " + ProjectName(path), "\uE70F",
+            var edit = IconButton(L.Text("编辑名称和颜色") + " · " + name, "\uE70F",
                 async (_, _) => await window.RunAsync(L.Text("编辑名称和颜色"), () => EditProjectAsync(path)));
             counts[path] = Label("", 12, Muted); Place(row, counts[path], column: 1);
             Place(row, edit, column: 2);

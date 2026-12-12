@@ -70,10 +70,26 @@ internal static partial class Chrome
         Set(Brush(Green), "AccentTextFillColorPrimaryBrush", "TextControlBorderBrushFocused");
         Set(accentFill, "AccentFillColorDefaultBrush", "SystemControlHighlightAccentBrush",
             "AccentButtonBackground", "ProgressBarForeground", "ListViewItemSelectionIndicatorBrush", "ToggleSwitchFillOn",
-            "ToggleSwitchStrokeOn", "CheckBoxCheckBackgroundFillChecked", "CheckBoxCheckBackgroundStrokeChecked");
+            "ToggleSwitchStrokeOn");
         Set(secondaryFill, "AccentFillColorSecondaryBrush", "AccentButtonBackgroundPointerOver", "ToggleSwitchFillOnPointerOver");
         Set(tertiaryFill, "AccentFillColorTertiaryBrush", "AccentButtonBackgroundPressed", "ToggleSwitchFillOnPressed");
         Set(onAccent, "TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", "AccentButtonForegroundPointerOver",
-            "AccentButtonForegroundPressed", "ToggleSwitchKnobFillOn", "CheckBoxCheckGlyphForegroundChecked");
+            "AccentButtonForegroundPressed", "ToggleSwitchKnobFillOn");
+        var checkBoxBrushes = new ResourceDictionary();
+        foreach (var (interaction, fill) in new[] { ("", accentFill), ("PointerOver", secondaryFill), ("Pressed", tertiaryFill) })
+        {
+            foreach (string state in new[] { "Checked", "Indeterminate" })
+            {
+                string suffix = state + interaction;
+                checkBoxBrushes["CheckBoxCheckBackgroundFill" + suffix] = fill;
+                checkBoxBrushes["CheckBoxCheckBackgroundStroke" + suffix] = fill;
+                checkBoxBrushes["CheckBoxCheckGlyphForeground" + suffix] = onAccent;
+            }
+        }
+        // Let the native template use the Windows contrast palette in high-contrast themes.
+        var checkBoxThemes = new ResourceDictionary();
+        checkBoxThemes.ThemeDictionaries["Default"] = checkBoxBrushes;
+        checkBoxThemes.ThemeDictionaries["HighContrast"] = new ResourceDictionary();
+        resources.MergedDictionaries.Add(checkBoxThemes);
     }
 }
