@@ -13,9 +13,10 @@ internal sealed partial class MainWindow
 {
     private sealed record ShellCommand(string Group, string Text, Func<Task> Execute, bool RepositoryOnly = false,
         VirtualKey Key = VirtualKey.None, VirtualKeyModifiers Modifiers = VirtualKeyModifiers.Control, bool WorktreeOnly = false,
-        bool StartsSection = false, bool? VerticalPosition = null);
+        bool StartsSection = false, bool? VerticalPosition = null, bool InSimple = false);
     private readonly List<(MenuFlyoutItem Item, ShellCommand Cmd)> menuItems = [];
-    private bool Available(ShellCommand c) => (!c.RepositoryOnly || current != null) && (!c.WorktreeOnly || current is { Repository.IsBare: false });
+    private bool CommandVisible(ShellCommand c) => !c.RepositoryOnly || current?.IsSimple != true || c.InSimple;
+    private bool Available(ShellCommand c) => CommandVisible(c) && (!c.RepositoryOnly || current != null) && (!c.WorktreeOnly || current is { Repository.IsBare: false });
     private const VirtualKeyModifiers CtrlShift = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift;
     private const VirtualKeyModifiers CtrlAlt = VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu;
     private IReadOnlyList<ShellCommand> Commands() =>
@@ -24,7 +25,7 @@ internal sealed partial class MainWindow
         new(L.Text("文件"), L.Text("克隆仓库…"), () => CreateAsync(true)), new(L.Text("文件"), L.Text("新建仓库…"), () => CreateAsync(false)),
         new(L.Text("文件"), L.Text("仓库中心"), () => { ShowHome(); return Task.CompletedTask; }, Key: VirtualKey.T, StartsSection: true),
         new(L.Text("文件"), L.Text("快速启动…"), QuickLaunchAsync, Key: VirtualKey.P),
-        new(L.Text("文件"), L.Text("关闭标签"), () => { if (current is {IsWorking:false} s) Close(s); return Task.CompletedTask; }, true, StartsSection: true),
+        new(L.Text("文件"), L.Text("关闭标签"), () => { if (current is {IsWorking:false} s) Close(s); return Task.CompletedTask; }, true, StartsSection: true, InSimple: true),
         new(L.Text("文件"), L.Text("恢复上次关闭的标签"), RestoreAsync, Key: VirtualKey.T, Modifiers: CtrlShift),
         new(L.Text("文件"), L.Text("工作区集合…"), WorkspacesAsync),
         new(L.Text("文件"), L.Text("外部编辑器与比较工具…"), async () => { await Views.ExternalTools.ConfigureAsync(frame.XamlRoot); }, StartsSection: true),
@@ -34,8 +35,9 @@ internal sealed partial class MainWindow
         new(L.Text("文件"), L.Text("偏好设置…"), PreferencesAsync, StartsSection: true),
         new(L.Text("文件"), L.Text("检查更新…"), CheckForUpdatesAsync),
         new(L.Text("文件"), L.Text("退出"), () => { Close(); return Task.CompletedTask; }, StartsSection: true),
-        new(L.Text("视图"), L.Text("本地更改"), () => current!.ShowAsync("changes"), true, VirtualKey.Number1, WorktreeOnly: true),
-        new(L.Text("视图"), L.Text("提交历史"), () => current!.ShowAsync("history"), true, VirtualKey.Number2),
+        new(L.Text("视图"), L.Text("简易模式 / 专业模式"), () => current!.ToggleModeAsync(), true, WorktreeOnly: true, InSimple: true),
+        new(L.Text("视图"), L.Text("本地更改"), () => current!.ShowAsync("changes"), true, VirtualKey.Number1, WorktreeOnly: true, StartsSection: true, InSimple: true),
+        new(L.Text("视图"), L.Text("提交历史"), () => current!.ShowAsync("history"), true, VirtualKey.Number2, InSimple: true),
         new(L.Text("视图"), L.Text("定位 HEAD"), () => current!.ShowHeadAsync(), true, StartsSection: true),
         new(L.Text("视图"), L.Text("提交图筛选…"), () => current!.GraphOptionsAsync(), true),
         new(L.Text("视图"), L.Text("展开或收起提交详情"), () => current!.ToggleDetailsAsync(), true, VirtualKey.D, CtrlShift),
@@ -50,7 +52,7 @@ internal sealed partial class MainWindow
             return NoticeAsync(L.Text("Git 命令记录"), new ListView { MaxHeight = 410,
                 ItemsSource = logs.Select(e => L.Format($"{e.Started:HH:mm:ss}   {e.Command}    {e.Duration.TotalMilliseconds:N0} ms    退出码 {e.ExitCode}    {Path.GetFileName(e.Directory)}")).ToArray() });
         }),
-        new(L.Text("仓库"), L.Text("刷新"), () => current!.RefreshSafelyAsync(), true),
+        new(L.Text("仓库"), L.Text("刷新"), () => current!.RefreshSafelyAsync(), true, InSimple: true),
         new(L.Text("仓库"), L.Text("获取…"), () => current!.FetchSelectedAsync(), true, VirtualKey.F, CtrlShift, StartsSection: true),
         new(L.Text("仓库"), L.Text("拉取…"), () => current!.SyncAsync(false), true, VirtualKey.L, CtrlShift, true),
         new(L.Text("仓库"), L.Text("推送…"), () => current!.SyncAsync(true), true, VirtualKey.P, CtrlShift),
@@ -68,8 +70,8 @@ internal sealed partial class MainWindow
         new(L.Text("仓库"), L.Text("仓库统计"), () => current!.ShowAsync("summary"), true, StartsSection: true),
         new(L.Text("仓库"), L.Text("文件大小分布"), () => current!.ShowAsync("sizes"), true),
         new(L.Text("仓库"), L.Text("性能测量"), () => current!.ShowAsync("benchmark"), true),
-        new(L.Text("仓库"), L.Text("复制仓库路径"), () => CopyPath(current!), true, StartsSection: true),
-        new(L.Text("仓库"), L.Text("在资源管理器中打开"), () => OpenFolderOrTerminalAsync(current!, false), true, VirtualKey.O, CtrlAlt),
+        new(L.Text("仓库"), L.Text("复制仓库路径"), () => CopyPath(current!), true, StartsSection: true, InSimple: true),
+        new(L.Text("仓库"), L.Text("在资源管理器中打开"), () => OpenFolderOrTerminalAsync(current!, false), true, VirtualKey.O, CtrlAlt, InSimple: true),
         new(L.Text("仓库"), L.Text("在终端中打开"), () => OpenFolderOrTerminalAsync(current!, true), true, VirtualKey.T, CtrlAlt),
         new(L.Text("仓库"), L.Text("仓库设置…"), () => current!.SettingsAsync(), true, StartsSection: true),
         new(L.Text("窗口"), L.Text("上一个标签"), () => CycleAsync(-1), Key: VirtualKey.PageUp),
@@ -125,7 +127,23 @@ internal sealed partial class MainWindow
         foreach (var (item, cmd) in menuItems)
         {
             item.IsEnabled = Available(cmd);
+            item.Visibility = CommandVisible(cmd) ? Visibility.Visible : Visibility.Collapsed;
             if (item is RadioMenuFlyoutItem choice) choice.IsChecked = cmd.VerticalPosition == Settings.VerticalTabs;
+        }
+        foreach (var menu in menuBar.Items)
+        {
+            MenuFlyoutSeparator? pending = null;
+            bool hasItem = false;
+            foreach (var item in menu.Items)
+            {
+                if (item is MenuFlyoutSeparator sep) { sep.Visibility = Visibility.Collapsed; pending = sep; }
+                else if (item.Visibility == Visibility.Visible)
+                {
+                    if (pending != null && hasItem) pending.Visibility = Visibility.Visible;
+                    pending = null;
+                    hasItem = true;
+                }
+            }
         }
     }
     private bool DialogIsOpen() => frame.XamlRoot != null && VisualTreeHelper.GetOpenPopupsForXamlRoot(frame.XamlRoot).Any(p => p.Child is ContentDialog || p.Child is not null && ContainsDialog(p.Child));
@@ -230,10 +248,11 @@ internal sealed partial class MainWindow
         double preferred = Settings.VerticalTabs ? 180 : (current?.SidebarWidth ?? 219) * Settings.Zoom / 100;
         double leading = Math.Clamp(preferred, 104, Math.Max(104, width - 450));
         brandColumn.Width = destinationColumn.Width = new(leading);
-        double room = Math.Max(0, width - leading);
+        double modeWidth = modeButton.Visibility == Visibility.Visible ? Math.Max(88, modeButton.ActualWidth) + 12 : 0;
+        double room = Math.Max(0, width - leading - modeWidth);
         double fontScale = Math.Max(1, Settings.InterfaceFontSize / 14);
-        bool compact = room < 700 * fontScale;
-        double commands = compact ? 6 * RepositoryPage.CompactCommandWidth + 48 : 570 * fontScale;
+        bool compact = room < 820 * fontScale;
+        double commands = current?.IsSimple == true ? 0 : compact ? 6 * RepositoryPage.CompactCommandWidth + 48 : 570 * fontScale;
         double fixedWidth = tabs.Padding.Left + tabs.Padding.Right + openTab.Width;
         double minimumTabWidth = Settings.VerticalTabs ? MinimumTabWidth
             : fixedWidth + MinimumTabWidth + (sessions.Count > 1 ? 2 * TabScrollButtonWidth : 0);

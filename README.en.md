@@ -4,7 +4,7 @@
 
 FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the graph to see exactly what changed, or switch to the working tree to stage just the lines you want in your next commit. FluentGit uses your local Git installation and shares the working tree and index with your terminal and editor.
 
-[Download 1.4.2 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.2/FluentGit-1.4.2-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.2/FluentGit-1.4.2-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[Download 1.5.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.5.0/FluentGit-1.5.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.5.0/FluentGit-1.5.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit in English and dark mode, showing the TrailNotes commit graph, a merged branch and the Python diff for the selected commit](docs/screenshots/history-en.png)
 
@@ -15,6 +15,15 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 3. Open **Repository center** to open, clone or initialize a repository. Return here to replay up to 12 recent commits from the last repository you viewed. Each step shows the subject and short hash, and merge nodes connect to their parents in the replay. You can also open an existing checkout from a terminal with `FluentGit.exe "D:\Repos\my-project"`.
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
+
+## Simple mode
+
+Click **Simple mode** in the upper-right corner of an open repository. Click it again to return to pro mode. FluentGit remembers the choice locally for each repository. Existing repositories start in pro mode after the upgrade.
+
+1. **Review changes.** Click a file name to preview its diff and use the checkboxes to select files. FluentGit recognizes IAR, Keil, STM32Cube, CMake, Visual Studio, Node.js and Python projects. Build output and firmware start unchecked.
+2. **Ignore generated files.** Ignore a new file or select multiple build outputs. Optionally include future files of the same type in the same folders. Remove these local `info/exclude` entries under **Ignore rules**. Files on disk and the shared `.gitignore` stay untouched.
+3. **Save a version.** Review or edit the suggested message, then click **Save version** to create a local Git commit. Other staged changes are preserved. Use pro mode for partially staged files, conflicts or a merge in progress.
+4. **Review and upload.** **Versions** shows commits, files and diffs for the current branch. Choose **Upload** or **Upload after saving** to review the destination and all pending versions before sending them. If the remote has commits missing locally, the upload stops and your local versions stay intact.
 
 ## Features
 

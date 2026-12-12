@@ -10,6 +10,9 @@ namespace FluentGit;
 internal sealed partial class RepositoryPage : Grid
 {
     private readonly MainWindow window;
+    private readonly Grid workspace = new();
+    private SimpleModeView? simple;
+    internal bool IsSimple { get; private set; }
     private readonly StackPanel links = new() { Spacing = 3, Padding = new(10, 9, 10, 15) };
     private readonly Dictionary<(string View, string? Reference), Action<bool>> sidebarSelections = [];
     private (string View, string? Reference)? selectedLink;
@@ -43,6 +46,7 @@ internal sealed partial class RepositoryPage : Grid
     internal GitRepository Repository { get; }
     internal new string Name { get; }
     private bool commandRunning;
+    private bool sidebarDirty;
     internal bool IsWorking => commandRunning || changes.IsWorking;
 
     internal RepositoryPage(MainWindow window, GitRepository repo)
@@ -93,7 +97,7 @@ internal sealed partial class RepositoryPage : Grid
         ToolTipService.SetToolTip(fetch, L.Text("从远程下载提交并更新远程跟踪分支"));
         ToolTipService.SetToolTip(refresh, L.Text("重新读取本地仓库状态（F5）"));
         ExtraCommands(Toolbar);
-        var workspace = new Grid(); workspace.ColumnDefinitions.Add(navColumn); workspace.ColumnDefinitions.Add(StarCol());
+        workspace.ColumnDefinitions.Add(navColumn); workspace.ColumnDefinitions.Add(StarCol());
         var side = new Grid(); side.RowDefinitions.Add(AutoRow()); side.RowDefinitions.Add(StarRow());
         Chrome.Name(refFilter,L.Text("筛选引用"));
         refFilter.TextChanged += (_, _) => { foldedSearchRemotes.Clear(); BuildSidebar(); };
@@ -128,17 +132,44 @@ internal sealed partial class RepositoryPage : Grid
         history.RepositoryChanged += async (_, _) => await RefreshSafelyAsync();
         changes.RepositoryChanged += async (_, _) => await window.RunAsync(L.Text("刷新引用"), () => RefreshAsync(reloadView: view != "changes"));
         history.BrowseTreeRequested += async hash => await NavigateAsync("files", hash);
+        ApplyMode(!repo.IsBare && window.Settings.SimpleRepositories.Contains(repo.Root));
+    }
+
+    private void ApplyMode(bool enabled)
+    {
+        IsSimple = enabled;
+        workspace.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        if (enabled && simple == null)
+        {
+            simple = new SimpleModeView(window, Repository, MutateAsync, AddRemoteAsync, RefreshSafelyAsync);
+            Place(this, simple);
+        }
+        if (simple != null) simple.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (enabled) browser.CancelPreview();
+        else simple?.CancelPreview();
+    }
+
+    internal async Task ToggleModeAsync()
+    {
+        if (Repository.IsBare || IsWorking) return;
+        ApplyMode(!IsSimple);
+        if (IsSimple) window.Settings.SimpleRepositories.Add(Repository.Root);
+        else window.Settings.SimpleRepositories.Remove(Repository.Root);
+        window.UpdateMode();
+        window.Settings.Save();
+        await RefreshSafelyAsync();
     }
 
     internal async Task SearchAsync()
     {
+        if (IsSimple) return;
         if (view == "changes") { changes.FocusDiffSearch(); return; }
         if (view != "history") await NavigateAsync("history");
         history.FocusSearch();
     }
 
     internal Task RefreshSafelyAsync() => IsWorking ? Task.CompletedTask : window.RunAsync(L.Text("刷新仓库"), () => RefreshAsync(), showProgress: true);
-    internal void StopMonitoring() { monitor.Dispose(); browser.CancelPreview(); }
+    internal void StopMonitoring() { monitor.Dispose(); browser.CancelPreview(); simple?.CancelPreview(); }
     internal async Task RefreshIfChangedAsync()
     {
         if (IsWorking) return;
@@ -182,8 +213,13 @@ internal sealed partial class RepositoryPage : Grid
         push.IsEnabled = fetch.IsEnabled && !state.Detached && state.HasHead;
         pull.IsEnabled = push.IsEnabled && !Repository.IsBare;
         branch.IsEnabled = state.HasHead; stash.IsEnabled = state.HasHead && state.Changes.Count > 0;
-        if (sidebarChanged) BuildSidebar();
-        if (reloadView) await LoadViewAsync();
+        sidebarDirty |= sidebarChanged;
+        if (IsSimple) await simple!.LoadAsync(state);
+        else
+        {
+            if (sidebarDirty) { BuildSidebar(); sidebarDirty = false; }
+            if (reloadView) await LoadViewAsync();
+        }
         if (id == refreshId) lastRead = version;
     }
     private Task NavigateAsync(string target, string? reference = null) => window.RunAsync(L.Text("加载视图"), async () =>

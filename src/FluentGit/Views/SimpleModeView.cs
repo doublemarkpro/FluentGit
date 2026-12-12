@@ -1,0 +1,242 @@
+using FluentGit.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using static FluentGit.Chrome;
+using H = FluentGit.Views.HistoryVisuals;
+
+namespace FluentGit.Views;
+
+internal sealed partial class SimpleModeView : Grid
+{
+    private readonly MainWindow window;
+    private readonly GitRepository repo;
+    private readonly Func<string, Func<Task>, Task> mutate;
+    private readonly Func<Task> addRemote, refresh;
+    private readonly Grid navigation = H.Grid(H.Auto, H.Star(), H.Auto);
+    private readonly Border body = new();
+    private RepositorySnapshot? state;
+    private string tab = "changes";
+    private string? remote;
+    private int generation;
+    private CancellationTokenSource? preview;
+    private string? receipt;
+
+    internal SimpleModeView(MainWindow window, GitRepository repo, Func<string, Func<Task>, Task> mutate,
+        Func<Task> addRemote, Func<Task> refresh)
+    {
+        this.window = window;
+        this.repo = repo;
+        this.mutate = mutate;
+        this.addRemote = addRemote;
+        this.refresh = refresh;
+        Background = Brush(CanvasColor);
+        navigation.ColumnSpacing = 8;
+        Padding = new(14, 7, 14, 14);
+        RowSpacing = 8;
+        H.Rows(this, H.Auto, H.Star());
+        Place(this, navigation);
+        Place(this, body, 1);
+    }
+
+    internal void CancelPreview()
+    {
+        generation++;
+        preview?.Cancel();
+    }
+
+    internal async Task LoadAsync(RepositorySnapshot next)
+    {
+        if (state?.Branch != next.Branch || state.Detached != next.Detached)
+        {
+            selected.Clear();
+            known.Clear();
+            customNote = receipt = selectedVersion = remote = null;
+            uploadOnSave = false;
+        }
+        state = next;
+        if (remote == null || !next.Remotes.Contains(remote))
+        {
+            var upstream = next.Branches.FirstOrDefault(b => b.Current)?.UpstreamRemote;
+            remote = next.Remotes.FirstOrDefault(r => r == upstream) ?? next.Remotes.FirstOrDefault(r => r == "origin") ?? next.Remotes.FirstOrDefault();
+            uploadOnSave = false;
+        }
+        await RenderAsync();
+    }
+
+    internal Task NavigateAsync(string target, string? revision = null) => window.RunAsync(L.Text("加载视图"), async () =>
+    {
+        tab = target;
+        receipt = null;
+        if (target == "history" && revision != null) selectedVersion = revision;
+        await RenderAsync(revision);
+    });
+
+    private async Task RenderAsync(string? revision = null)
+    {
+        if (state is not { } snapshot) return;
+        CancelPreview();
+        var id = generation;
+        body.Child = null;
+        navigation.Children.Clear();
+        var choices = Row(8);
+        void Link(string key, string title, string glyph)
+        {
+            bool active = tab == key;
+            var link = ActionButton(title, glyph, () => NavigateAsync(key), active);
+            choices.Children.Add(new Border
+            {
+                Child = link,
+                BorderThickness = new(0, 0, 0, 2),
+                CornerRadius = new(1),
+                BorderBrush = active ? Brush(Green) : null
+            });
+        }
+        Link("changes", L.Text("本次改动"), "\uE8C8");
+        Link("history", L.Text("版本记录"), "\uE81C");
+        Link("rules", L.Text("忽略规则"), "\uED1A");
+        Place(navigation, choices);
+        var actions = Row(4);
+        if (remote != null)
+        {
+            var destination = Label(remote + " / " + GitRepository.UploadBranch(snapshot, remote), 12, Muted);
+            destination.HorizontalAlignment = HorizontalAlignment.Right;
+            ToolTipService.SetToolTip(destination, destination.Text);
+            Place(navigation, destination, column: 1);
+            if (snapshot.Remotes.Count > 1)
+            {
+                var choose = IconButton(L.Text("选择远程"), "\uE70D", (_, _) => { });
+                var menu = new MenuFlyout();
+                foreach (var name in snapshot.Remotes)
+                    menu.Items.Add(Item(name, () => { remote = name; uploadOnSave = false; return NavigateAsync(tab); }));
+                choose.Flyout = menu;
+                actions.Children.Add(choose);
+            }
+            var branch = snapshot.Branches.FirstOrDefault(b => b.Current && b.UpstreamRemote == remote && !b.UpstreamGone);
+            if (tab != "history")
+            {
+                var upload = ActionButton(branch?.Ahead > 0 ? L.Format($"{branch.Ahead} 个版本待上传") : L.Text("上传版本"),
+                    "\uE898", () => mutate(L.Text("上传版本"), () => UploadAsync(snapshot, remote)), true);
+                upload.IsEnabled = snapshot.HasHead && !Blocked(snapshot);
+                actions.Children.Add(upload);
+            }
+        }
+        else actions.Children.Add(ActionButton(L.Text("添加远程"), "\uE710", addRemote, true));
+        actions.Children.Add(IconButton(L.Text("刷新"), "\uE72C", async (_, _) => await refresh()));
+        Place(navigation, actions, column: 2);
+
+        if (tab == "history") await ShowVersionsAsync(snapshot, id, revision);
+        else if (tab == "rules") ShowRules();
+        else
+        {
+            var project = await repo.DetectProjectAsync(snapshot);
+            if (generation == id) await ShowChangesAsync(snapshot, project);
+        }
+    }
+
+    private bool Blocked(RepositorySnapshot snapshot) => snapshot.Detached || snapshot.Operation != null ||
+        repo.IsBisecting || snapshot.Changes.Any(f => f.Conflict);
+
+    private static Button ActionButton(string title, string glyph, Func<Task> run, bool highlight = false)
+    {
+        var content = Row(6);
+        if (glyph.Length > 0) content.Children.Add(Icon(glyph, 14, highlight ? Green : Muted));
+        content.Children.Add(Label(title, 13, highlight ? Green : Ink, highlight));
+        var button = Flat(title, content, run);
+        button.Padding = new(7, 5, 7, 5);
+        return button;
+    }
+
+    private static Button Flat(string name, FrameworkElement content, Func<Task> run)
+    {
+        var button = new Button
+        {
+            Content = content,
+            Padding = new(6, 5, 6, 5),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new(0)
+        };
+        Chrome.Name(button, name);
+        button.Click += async (_, _) => await run();
+        return button;
+    }
+
+    private static Grid Bar()
+    {
+        var row = H.Grid(H.Auto, H.Star(), H.Auto);
+        row.Background = Brush(CanvasColor);
+        row.ColumnSpacing = 8;
+        row.Padding = new(10, 3, 10, 3);
+        row.MinHeight = 41;
+        row.BorderBrush = Brush(Line);
+        row.BorderThickness = new(0, 0, 0, 1);
+        return row;
+    }
+
+    private static Grid Columns()
+    {
+        var grid = H.Grid(H.Star(37), H.Star(63));
+        grid.ColumnSpacing = 12;
+        grid.ColumnDefinitions[0].MinWidth = 264;
+        grid.ColumnDefinitions[0].MaxWidth = 540;
+        return grid;
+    }
+
+    private static TextBlock Hint(string message)
+    {
+        var text = Label(message, 13, Muted);
+        text.TextWrapping = TextWrapping.Wrap;
+        text.Margin = new(12, 8, 12, 8);
+        return text;
+    }
+
+    // Both history and the working tree use the same virtualized diff as professional mode.
+    private async Task PreviewAsync(Border host, string path, Func<CancellationToken, Task<string>> read,
+        Button? ignore = null)
+    {
+        preview?.Cancel();
+        using var source = new CancellationTokenSource();
+        preview = source;
+        var grid = new Grid();
+        H.Rows(grid, H.Auto, H.Star());
+        var header = Bar();
+        Place(header, Icon("\uE943", 15, Green));
+        var label = Label(path, 13, Ink, true);
+        ToolTipService.SetToolTip(label, path);
+        Place(header, label, column: 1);
+        var tools = Row();
+        if (ignore != null) tools.Children.Add(ignore);
+        Place(header, tools, column: 2);
+        Place(grid, header);
+        var viewer = new Border { Child = new ProgressRing { Width = 22, Height = 22, IsActive = true } };
+        Place(grid, viewer, 1);
+        host.Child = grid;
+        try
+        {
+            string patch = await read(source.Token);
+            if (source.IsCancellationRequested) return;
+            if (patch.Length > 1_000_000 || patch.Count(c => c == '\n') > 8000)
+            {
+                viewer.Child = Hint(L.Text("文件较大，请在专业模式中查看完整差异。"));
+                return;
+            }
+            var rows = HistoryDiff.Parse(patch, false);
+            if (rows.Count == 0) { viewer.Child = Hint(L.Text("没有可预览的文本差异。")); return; }
+            int added = rows.Count(r => r.OldNumber.Length == 0 && r.NewNumber.Length > 0);
+            int deleted = rows.Count(r => r.OldNumber.Length > 0 && r.NewNumber.Length == 0);
+            if (added + deleted > 0)
+            {
+                tools.Children.Add(Label("+" + added, 12, "#16755D", true));
+                tools.Children.Add(Label("−" + deleted, 12, "#A44543", true));
+            }
+            var list = H.List(H.DiffTemplate(false), selectable: false);
+            H.EnableInlineHighlights(list);
+            list.ItemsSource = rows;
+            viewer.Child = list;
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (Exception e) { viewer.Child = Hint(e.Message); }
+        finally { if (preview == source) preview = null; }
+    }
+}

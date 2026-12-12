@@ -22,6 +22,7 @@ internal sealed partial class MainWindow : Window
     private readonly Border branchHost = new() { BorderBrush = Brush(Line), BorderThickness = new(1, 0, 0, 0),
         Padding = new(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border commandHost = new();
+    private readonly Button modeButton = new() { Margin = new(4, 0, 8, 0), Padding = new(8, 4, 8, 4), BorderThickness = new(0) };
     private readonly StackPanel tabList = Row(5);
     private readonly ScrollViewer tabScroll = new();
     private readonly Button scrollTabsLeft, scrollTabsRight, openTab;
@@ -85,6 +86,13 @@ internal sealed partial class MainWindow : Window
         navigation.ColumnDefinitions.Add(AutoCol());
         navigation.ColumnDefinitions.Add(AutoCol());
         navigation.ColumnDefinitions.Add(StarCol());
+        navigation.ColumnDefinitions.Add(AutoCol());
+        modeButton.Click += async (_, _) =>
+        {
+            if (current is { } session) await RunAsync(L.Text("切换模式"), session.ToggleModeAsync);
+        };
+        modeButton.SizeChanged += (_, _) => SizeNavigation();
+        Place(navigation, modeButton, column: 4);
         destinations.ColumnDefinitions.Add(StarCol()); destinations.ColumnDefinitions.Add(StarCol());
         Place(navigation, destinations);
         Place(navigation, branchHost, column: 2); Place(navigation, commandHost, column: 3);
@@ -193,8 +201,7 @@ internal sealed partial class MainWindow : Window
         tabList.Children.Clear();
         destinations.Children.Clear();
         branchHost.Child = current?.BranchIndicator;
-        commandHost.Child = current?.Toolbar;
-        branchHost.Visibility = commandHost.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
+        branchHost.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
         void AddTab(string name, string glyph, bool selected, Action choose, RepositoryPage? session = null, string? shortName = null)
         {
             var group = new Grid { MinHeight = 32 };
@@ -257,6 +264,21 @@ internal sealed partial class MainWindow : Window
         AddTab(L.Text("提交统计"), "\uE787", activitySelected, () => _ = ShowDevelopmentActivityAsync(), shortName: L.Text("统计"));
         foreach (var session in sessions)
             AddTab(TabName(session), "\uE8B7", current == session, () => _ = ActivateAsync(session), session);
+        UpdateMode();
+    }
+    internal void UpdateMode()
+    {
+        bool simple = current?.IsSimple == true;
+        commandHost.Child = simple ? null : current?.Toolbar;
+        modeButton.Visibility = current is { Repository.IsBare: false } ? Visibility.Visible : Visibility.Collapsed;
+        var content = Row(6);
+        content.Children.Add(Icon("\uE8BE", 15, simple ? Green : Muted));
+        content.Children.Add(Label(L.Text("简易模式"), 13, simple ? Green : Ink, simple));
+        modeButton.Content = content;
+        modeButton.Background = Brush(simple ? Tint : CanvasColor);
+        string action = simple ? L.Text("切换到专业模式") : L.Text("切换到简易模式");
+        Chrome.Name(modeButton, action);
+        ToolTipService.SetToolTip(modeButton, action);
         SizeNavigation();
         UpdateMenus();
     }

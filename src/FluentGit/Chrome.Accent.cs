@@ -76,8 +76,10 @@ internal static partial class Chrome
         Set(onAccent, "TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", "AccentButtonForegroundPointerOver",
             "AccentButtonForegroundPressed", "ToggleSwitchKnobFillOn");
         var checkBoxBrushes = new ResourceDictionary();
+        checkBoxBrushes["ListViewItemCheckBrush"] = onAccent;
         foreach (var (interaction, fill) in new[] { ("", accentFill), ("PointerOver", secondaryFill), ("Pressed", tertiaryFill) })
         {
+            checkBoxBrushes["ListViewItemCheckBoxSelected" + interaction + "Brush"] = fill;
             foreach (string state in new[] { "Checked", "Indeterminate" })
             {
                 string suffix = state + interaction;

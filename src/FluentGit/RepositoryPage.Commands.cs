@@ -107,7 +107,7 @@ internal sealed partial class RepositoryPage
         if (await window.DialogAsync(L.Text("获取远程更新"), remote, L.Text("获取")))
             await MutateAsync(L.Text("获取"), () => window.NetworkAsync(L.Text("获取"), token => Repository.FetchAsync(remote.SelectedIndex == 0 ? null : (string)remote.SelectedItem, token)));
     });
-    internal Task ShowAsync(string target) => NavigateAsync(target);
+    internal Task ShowAsync(string target) => IsSimple ? simple!.NavigateAsync(target) : NavigateAsync(target);
     internal Task ToggleAuxiliaryViewAsync() => ShowAsync(view switch
     {
         "changes" => "ignored", "ignored" => "changes", "reflog" => "history", _ => "reflog"
@@ -116,7 +116,11 @@ internal sealed partial class RepositoryPage
         () => CustomActionsDialog.RunAsync(XamlRoot, Repository, view == "changes" ? changes.SelectedChangePath : null, revision));
     internal Task ShowToolAsync(string tool) { browser.SelectTool(tool); return NavigateAsync("tools"); }
     internal Task ShowHeadAsync() => ShowCommitAsync("HEAD");
-    internal async Task ShowCommitAsync(string revision) { await ShowAsync("history"); await history.JumpToAsync(revision); }
+    internal async Task ShowCommitAsync(string revision)
+    {
+        if (IsSimple) await simple!.NavigateAsync("history", revision);
+        else { await ShowAsync("history"); await history.JumpToAsync(revision); }
+    }
     internal async Task GraphOptionsAsync() { if (view != "history") await ShowAsync("history"); history.ShowHistoryOptions(head); }
     internal async Task ToggleDetailsAsync() { if (view != "history") await ShowAsync("history"); history.ToggleInspector(); }
     internal async Task BisectAsync() { if (view != "history") await ShowAsync("history"); await history.BisectDialogAsync(); }

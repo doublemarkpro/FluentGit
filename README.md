@@ -4,7 +4,7 @@
 
 FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点选提交图中的节点就能看到那次提交改了哪些文件，也可以切到工作区，只暂存准备提交的几行。FluentGit 调用本机 Git，和终端、编辑器共用同一份工作树与暂存区。
 
-[下载 1.4.2 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.2/FluentGit-1.4.2-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v1.4.2/FluentGit-1.4.2-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[下载 1.5.0 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.5.0/FluentGit-1.5.0-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v1.5.0/FluentGit-1.5.0-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit 中文浅色界面：TrailNotes 的提交图、合并记录，以及所选提交的 Python 代码差异](docs/screenshots/history-zh.png)
 
@@ -15,6 +15,15 @@ FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点�
 3. 在「仓库中心」打开、克隆或初始化仓库。回到仓库中心可回放上次浏览仓库的最近 12 条提交，逐条查看主题、短哈希和合并时的父提交连线。已有仓库也可以从终端用 `FluentGit.exe "D:\Repos\my-project"` 打开。
 
 在「文件 → 检查更新」可读取 GitHub 发布说明、下载安装包，并在 SHA256 校验通过后打开安装向导。稳定版默认只检查正式发布，可在偏好设置中启用预发布通道。1.1.1 和 1.1.2 遇到 GitHub API 限流时，稳定通道可能只显示发布页链接。可暂时将更新通道改为「稳定版和预发布版」再检查，或运行上方安装包覆盖升级。1.2.0 已修复稳定通道的安装包识别。**使用 preview.8 或 preview.9 的用户**，如果检查更新时闪退，请直接运行上方的稳定版安装包覆盖升级。
+
+## 简易模式
+
+在仓库右上角点击「简易模式」，再点一次即可回到专业模式。FluentGit 会在本机按仓库记住选择。已有仓库首次升级后仍使用专业模式。
+
+1. **检查改动。** 在「本次改动」中点文件名预览差异，用复选框选择要保存的文件。FluentGit 会识别 IAR、Keil、STM32Cube、CMake、Visual Studio、Node.js 和 Python 工程。编译产物和固件默认不勾选。
+2. **忽略过程文件。** 对未跟踪文件可单独忽略，也可批量忽略编译产物。可选同目录下的同类文件。规则写入本机的 `info/exclude`，可从「忽略规则」撤销，磁盘文件和团队的 `.gitignore` 保持原样。
+3. **保存版本。** 检查或编辑自动填写的说明，点击「保存版本」创建本地 Git 提交。其他文件的暂存状态会保留。部分暂存的文件、冲突及合并中的仓库请切回专业模式处理。
+4. **查看和上传。** 「版本记录」可以查看当前分支的提交、文件和差异。点击「上传版本」或勾选「保存后上传」，确认目标分支和所有待上传版本。远端有本机缺少的提交时会停止上传，本地版本仍然保留。
 
 ## 功能特性
 

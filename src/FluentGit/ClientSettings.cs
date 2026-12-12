@@ -16,6 +16,7 @@ internal sealed class ClientSettings
     public string DiffFontFamily { get; set; } = "Consolas";
     public double DiffFontSize { get; set; } = 12;
     public bool VerticalTabs { get; set; }
+    public HashSet<string> SimpleRepositories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public int Zoom { get; set; } = 100;
     public bool PollNotifications { get; set; }
     public bool TraceGit { get; set; }
@@ -34,6 +35,7 @@ internal sealed class ClientSettings
         {
             var s = JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(FileName)) ?? new();
             s.ActivityRepositories = new(s.ActivityRepositories ?? [], StringComparer.OrdinalIgnoreCase);
+            s.SimpleRepositories = new(s.SimpleRepositories ?? [], StringComparer.OrdinalIgnoreCase);
             s.Zoom = Math.Clamp(s.Zoom, 70, 160); s.Workspaces ??= []; s.Collapsed ??= []; s.PinnedRefs ??= [];
             return s;
         }

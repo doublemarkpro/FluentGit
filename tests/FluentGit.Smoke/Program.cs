@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using FluentGit.Core;
 
-internal static class Program
+internal static partial class Program
 {
     private static async Task Main(string[] args)
     {
@@ -9,6 +9,8 @@ internal static class Program
         try
         {
             IsolateGit(scratch.FullName);
+            await SimpleModeAsync(scratch.FullName);
+            if (args.Contains("--simple-only")) return;
             await ReleaseAcceptance.RunAsync();
             await DevelopmentActivityAcceptance.RunAsync(scratch.FullName);
             await CheckSourceHighlightingAsync();

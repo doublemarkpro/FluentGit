@@ -218,7 +218,7 @@ internal sealed partial class MainWindow
     {
         var all = Commands().Where(c => c.Text != L.Text("快速启动…") && Available(c))
             .Select(c => new LaunchItem(c.Group + "   /   " + c.Text, c.Execute)).ToList();
-        if (current is { } session) all.AddRange(session.ReferenceCommands().Select(r => new LaunchItem(L.Text("引用   /   ") + r.Text, r.Run)));
+        if (current is { IsSimple: false } session) all.AddRange(session.ReferenceCommands().Select(r => new LaunchItem(L.Text("引用   /   ") + r.Text, r.Run)));
         all.AddRange(recent.Paths.Select(p => new LaunchItem(L.Text("仓库   /   ") + p, () => OpenAsync(p))));
         var search = new TextBox { PlaceholderText = L.Text("搜索命令、分支、标签或仓库路径"), MinWidth = 350 };
         var list = new ListView { MaxHeight = 320, SelectionMode = ListViewSelectionMode.Single };
