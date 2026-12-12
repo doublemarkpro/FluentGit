@@ -107,7 +107,7 @@ public sealed partial class GitRepository
     public async Task<IReadOnlyList<GitCommit>> HistoryAsync(string? revision = null,
         int skip = 0, int take = 200, string? file = null, CancellationToken cancellationToken = default,
         bool directory = false, bool includeStashes = true, bool includeTags = true, bool includeReflog = false, bool firstParent = false,
-        IReadOnlySet<string>? hiddenRefs = null)
+        IReadOnlySet<string>? hiddenRefs = null, bool cachePage = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
         ArgumentOutOfRangeException.ThrowIfNegative(take);
@@ -159,10 +159,21 @@ public sealed partial class GitRepository
         }
         args.Add("--");
         if (file is not null) args.Add(file);
-        var fields = Fields(await ReadAsync(args, cancellationToken, input).ConfigureAwait(false));
+        string? cacheKey = null;
+        if (cachePage && !includeReflog && !filtering && take <= 2048 &&
+            (revision is null or "HEAD" || (revision.Length is 40 or 64 && revision.All(Uri.IsHexDigit))) &&
+            await GraphSnapshotAsync(cancellationToken).ConfigureAwait(false) is { } snapshot)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            cacheKey = snapshot + '\0' + string.Join('\0', args) + '\0' + input;
+            if (HistoryPages.TryGet(cacheKey, out var cached)) return cached;
+        }
+        var output = await ReadAsync(args, cancellationToken, input).ConfigureAwait(false);
+        var fields = Fields(output);
         var commits = new List<GitCommit>();
         for (var i = 0; i < fields.Length; i += 11)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var refs = filtering ? VisibleDecorations(fields[i + 6], hiddenRefs!, aliases) : fields[i + 6];
             if (stashNames.TryGetValue(fields[i], out var stash))
                 refs = string.Join(", ", new[] { stash }.Concat(refs.Split(", ", StringSplitOptions.RemoveEmptyEntries).Where(r => r != "refs/stash")));
@@ -171,7 +182,10 @@ public sealed partial class GitRepository
                 DateTimeOffset.Parse(fields[i + 5], CultureInfo.InvariantCulture), refs, fields[i + 7].TrimEnd('\r', '\n'))
                 { Committer = fields[i + 8], CommitterEmail = fields[i + 9], CommitterDate = DateTimeOffset.Parse(fields[i + 10], CultureInfo.InvariantCulture) });
         }
-        return commits;
+        if (cacheKey == null) return commits;
+        var page = commits.AsReadOnly();
+        HistoryPages.Store(cacheKey, page, 576L * commits.Count + 2L * output.Length);
+        return page;
     }
 
     public async Task<IReadOnlyList<CommitFile>> CommitFilesAsync(string hash, CancellationToken cancellationToken = default)

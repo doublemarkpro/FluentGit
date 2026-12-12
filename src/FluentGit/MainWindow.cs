@@ -200,6 +200,12 @@ internal sealed partial class MainWindow : Window
 
     private void DrawTabs()
     {
+        if (Settings.PinnedTabs.Count != 0)
+        {
+            var ordered = sessions.OrderByDescending(IsPinned).ToArray();
+            sessions.Clear();
+            sessions.AddRange(ordered);
+        }
         Checkpoint();
         tabList.Children.Clear();
         destinations.Children.Clear();
@@ -211,12 +217,16 @@ internal sealed partial class MainWindow : Window
             group.ColumnDefinitions.Add(StarCol()); group.ColumnDefinitions.Add(AutoCol());
             var content = new Grid { ColumnSpacing = 7, VerticalAlignment = VerticalAlignment.Center };
             content.ColumnDefinitions.Add(AutoCol()); content.ColumnDefinitions.Add(StarCol());
-            var icon = Icon(glyph, 15, selected ? Green : Muted);
+            bool pinned = session != null && IsPinned(session);
+            var icon = Icon(pinned ? "\uE718" : glyph, 15, selected ? Green : Muted);
+            if (session != null && Settings.TabColors.TryGetValue(session.Repository.Root, out var color)
+                && TabPalette.Any(p => p.Color == color))
+                icon.Foreground = new SolidColorBrush(Chrome.Color(color));
             icon.VerticalAlignment = VerticalAlignment.Center;
             Place(content, icon);
             var label = Label(name, 13, selected ? Green : Ink, selected);
             label.TextLineBounds = TextLineBounds.Tight;
-            label.Margin = new(0, 0, 0, 2);
+            label.VerticalAlignment = VerticalAlignment.Center;
             Place(content, label, column: 1);
             var button = new Button { Content = content, Padding = new(9, 5, 9, 5), HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
@@ -226,11 +236,12 @@ internal sealed partial class MainWindow : Window
             button.MaxWidth = 220;
             if (session is not null)
             {
+                if (pinned) Chrome.Name(button, L.Text("已固定") + " · " + name);
                 ToolTipService.SetToolTip(button, session.Repository.Root);
                 AttachTabMenu(button, session);
             }
             group.Children.Add(button);
-            if (session is not null)
+            if (session is not null && !pinned)
                 Place(group, IconButton(L.Text("关闭 ") + name, "\uE711", (_, _) => { if (!session.IsWorking) Close(session); }), column: 1);
             var tab = new Border { Child = group, Background = Brush(selected ? Tint : CanvasColor),
                 VerticalAlignment = VerticalAlignment.Center, CornerRadius = new(6),

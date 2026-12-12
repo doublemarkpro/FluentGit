@@ -4,7 +4,8 @@ using FluentGit.Core;
 internal static class ReleaseAcceptance
 {
     private sealed class AssetFeed(bool corrupt, bool sidecar, HttpStatusCode? limited = null,
-        Func<HttpResponseMessage>? firstDownload = null, string? checksum = null) : HttpMessageHandler
+        Func<HttpResponseMessage>? firstDownload = null, string? checksum = null,
+        Func<HttpRequestMessage,HttpResponseMessage>? retry = null) : HttpMessageHandler
     {
         internal const string Name = "FluentGit-2.0.0-preview.3-win-x64-setup.exe";
         internal static readonly byte[] Payload = "FluentGit update test"u8.ToArray();
@@ -21,6 +22,7 @@ internal static class ReleaseAcceptance
             {
                 if (request.Method == HttpMethod.Get && ++Attempts == 1 && firstDownload != null)
                     return Task.FromResult(firstDownload());
+                if (Attempts > 1 && retry != null) return Task.FromResult(retry(request));
                 content = new ByteArrayContent(corrupt ? new byte[Payload.Length] : Payload);
             }
             else if (url == "https://github.com/doublemarkpro/FluentGit/releases.atom" && limited != null)
@@ -62,6 +64,74 @@ internal static class ReleaseAcceptance
     private sealed class Meter(Action<int> report) : IProgress<int>
     {
         public void Report(int value) => report(value);
+    }
+
+    private static async Task CheckResumingAsync()
+    {
+        var folder = Directory.CreateTempSubdirectory("fluentgit-resume-test-");
+        try
+        {
+            var bytes = AssetFeed.Payload;
+            foreach (string scenario in new[] { "range", "restart", "offset", "total", "corrupt", "abandon" })
+            {
+                string path = Path.Combine(folder.FullName, AssetFeed.Name);
+                File.WriteAllText(path, "previous");
+                using var transfer = new InstallerTransfer();
+                using var client = new HttpClient(new AssetFeed(false, true,
+                    firstDownload: () => new(HttpStatusCode.OK) { Content = new StreamContent(new BrokenStream(false)) },
+                    retry: request =>
+                    {
+                        if (request.Headers.Range?.ToString() != "bytes=5-") throw new Exception("Missing byte range");
+                        if (scenario == "restart") return new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+                        var content = new ByteArrayContent(scenario == "corrupt" ? new byte[bytes.Length - 5] : bytes[5..]);
+                        content.Headers.ContentRange = new(scenario == "offset" ? 4 : 5, bytes.Length - 1,
+                            bytes.Length + (scenario == "total" ? 1 : 0));
+                        return new(HttpStatusCode.PartialContent) { Content = content };
+                    }));
+                var release = (await PublishedRelease.LatestAsync(client, "1.2.0", previews: true))!;
+                try { await release.DownloadAsync(client, folder.FullName, null, default, transfer); throw new Exception("No interruption"); }
+                catch (HttpIOException) { }
+                if (transfer.ResumeBytes != 5 || File.ReadAllText(path) != "previous") throw new Exception("Lost partial or replaced installer");
+                try
+                {
+                    if (scenario == "abandon") transfer.Dispose();
+                    else
+                    {
+                        await release.DownloadAsync(client, folder.FullName, null, default, transfer);
+                        if (scenario is not ("range" or "restart")) throw new Exception($"Accepted invalid {scenario}");
+                        using (var locked = await transfer.LockVerifiedAsync(path, default))
+                            if (locked.Length != bytes.Length) throw new Exception("Incorrect length");
+                        File.WriteAllBytes(path, new byte[bytes.Length]);
+                        try { using var file = await transfer.LockVerifiedAsync(path, default); throw new Exception("Tampered installer accepted"); }
+                        catch (InvalidDataException) { }
+                    }
+                }
+                catch (InvalidDataException) when (scenario is "offset" or "total" or "corrupt")
+                {
+                    if (File.ReadAllText(path) != "previous") throw new Exception("Invalid bytes published");
+                }
+                if (transfer.ResumeBytes != 0 || folder.GetFiles().Length != 1) throw new Exception("Leaked partial");
+            }
+            string root = folder.FullName, backup = Path.Combine(root, "backup");
+            Directory.CreateDirectory(Path.Combine(root, "Easy"));
+            Directory.CreateDirectory(Path.Combine(root, "drafts"));
+            File.WriteAllText(Path.Combine(root, "Easy", "test.json"), "simple");
+            File.WriteAllText(Path.Combine(root, "drafts", "test.json"), "professional");
+            File.WriteAllText(Path.Combine(root, "preferences.json"), """{"Workspaces":{"QA":[]}}""");
+            File.WriteAllText(Path.Combine(root, "custom-actions.json"), "excluded");
+            UpdateBackup.Create(root, backup);
+            File.WriteAllText(Path.Combine(root, "Easy", "test.json"), "new");
+            File.Delete(Path.Combine(root, "drafts", "test.json"));
+            File.Delete(Path.Combine(root, "preferences.json"));
+            if (UpdateBackup.RestoreMissing(backup, root) != 2 || UpdateBackup.RestoreMissing(backup, root) != 0 ||
+                !File.ReadAllText(Path.Combine(root, "preferences.json")).Contains("QA") ||
+                File.ReadAllText(Path.Combine(root, "Easy", "test.json")) != "new" ||
+                File.ReadAllText(Path.Combine(backup, "Easy", "test.json")) != "simple" ||
+                File.ReadAllText(Path.Combine(root, "drafts", "test.json")) != "professional" ||
+                File.Exists(Path.Combine(backup, "custom-actions.json"))) throw new Exception("Incorrect profile recovery");
+        }
+        finally { folder.Delete(true); }
+        Console.WriteLine("PASS resume, ignored and malformed ranges, tamper detection, abandon and non-destructive workspace/draft recovery");
     }
 
     private static async Task CheckRecoveryAsync()
@@ -242,6 +312,7 @@ internal static class ReleaseAcceptance
         catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Forbidden) { }
         await CheckDownloadsAsync();
         await CheckRecoveryAsync();
+        await CheckResumingAsync();
         Console.WriteLine("PASS language catalog, preserved user text and GitHub release status/version comparisons");
     }
 }

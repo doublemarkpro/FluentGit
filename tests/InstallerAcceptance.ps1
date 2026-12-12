@@ -1,5 +1,5 @@
 # Runs only as the disposable standard account created by installer-acceptance.yml.
-param([ValidateSet('Fresh','Migration')][string] $Phase)
+param([ValidateSet('Fresh','Migration','Native')][string] $Phase)
 $ErrorActionPreference = 'Stop'
 $stage = $PSScriptRoot
 Start-Transcript "$stage\results\$Phase.txt" | Out-Null
@@ -41,18 +41,48 @@ function RemoveInstalled {
     Check ((Run $uninstall '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART') -eq 0) 'Uninstaller completed'
     Check (!(Test-Path $arp) -and !(Test-Path "$folder\FluentGit.exe") -and !(Test-Path $desktop)) 'Registration, binaries and shortcut removed'
 }
+function CheckProfile {
+    foreach ($item in $fixtures.GetEnumerator()) {
+        Check ((Get-FileHash -LiteralPath $item.Key).Hash -eq $item.Value) "Preserved $($item.Key)"
+    }
+}
 try {
 
     Check ([Security.Principal.WindowsIdentity]::GetCurrent().Name -like '*\FluentGitTest') 'Disposable standard user'
     $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+    $data = "$profileData\FluentGit"
+    $fixtures = @{}
+    $examples = @{
+        'preferences.json' = '{"Language":"en-US","Workspaces":{"Acceptance":["C:\\sample"]}}'
+        'repositories.json' = '["C:\\sample"]'
+        'Easy\sample.json' = '{"Drafts":{"main":"simple draft"}}'
+        'drafts\sample.json' = '{"Text":"professional draft","Amend":false,"BeforeAmend":""}'
+    }
+    foreach ($example in $examples.GetEnumerator()) {
+        $file = Join-Path $data $example.Key
+        [void][IO.Directory]::CreateDirectory((Split-Path $file))
+        [IO.File]::WriteAllText($file, $example.Value)
+        $fixtures[$file] = (Get-FileHash -LiteralPath $file).Hash
+    }
     if ($Phase -eq 'Fresh') {
         Check ((Run "$stage\legacy.exe" "/S /D=$folder") -eq 1625) 'System policy blocked the actual MSI installer'
         Check (!(Test-Path $family)) 'No legacy products registered'
         Check ((Run $candidate "$silent /DIR=`"$folder`" /TASKS=desktopicon /LOG=`"$stage\results\fresh.log`"") -eq 0) 'Direct per-user installation succeeded'
         CheckInstalled
         RemoveInstalled
+    } elseif ($Phase -eq 'Native') {
+        Check ((Run "$stage\legacy.exe" "$silent /DIR=`"$folder`" /TASKS=desktopicon /LOG=`"$stage\results\original.log`"") -eq 0) 'Previous Inno package installed'
+        $old = (Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion
+        $blocked = "$profileData\Blocked destination"
+        [void][IO.Directory]::CreateDirectory("$blocked\FluentGit.exe")
+        Check ((Run $candidate "$silent /DIR=`"$blocked`" /LOG=`"$stage\results\rollback.log`"") -ne 0) 'Conflicting destination rejected'
+        Check ((Test-Path $arp) -and (Test-Path $desktop) -and (Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion -eq $old) 'Failed upgrade preserved previous version'
+        CheckProfile
+        Check ((Run $candidate "$silent /LOG=`"$stage\results\upgrade.log`"") -eq 0) 'Inno upgrade succeeded'
+        CheckInstalled
+        CheckProfile
+        RemoveInstalled
     } else {
-        $data = "$profileData\FluentGit"
         [void][IO.Directory]::CreateDirectory($data)
         'preserve' | Set-Content "$data\acceptance.txt"
         $key = 'HKCU:\Software\FluentGit\Installer'
@@ -70,13 +100,16 @@ try {
         Check ((Run $candidate "$silent /DIR=`"$blocked`" /LOG=`"$stage\results\rollback.log`"") -ne 0) 'Conflicting destination rejected'
         Check ((Test-Path $family) -and (Get-Item "$folder\FluentGit.exe").VersionInfo.ProductVersion -like '1.4.0+*') 'Failed upgrade preserved old registration and executable'
         Check (Test-Path $desktop) 'Failed upgrade restored the desktop shortcut'
+        CheckProfile
         Check ((Run $candidate "$silent /LOG=`"$stage\results\upgrade.log`"") -eq 0) 'Major upgrade succeeded'
         CheckInstalled
+        CheckProfile
         Check (!(Test-Path $family)) 'Legacy MSI registration retired'
         Check ((Get-Content "$data\acceptance.txt") -eq 'preserve') 'Upgrade preserved user data'
         RemoveInstalled
         Check (Test-Path "$data\acceptance.txt") 'Uninstall preserved user data'
     }
+    CheckProfile
     New-Item -Type File "$stage\results\$Phase.pass" | Out-Null
 } catch { Write-Output $_; exit 1 }
 finally { Stop-Transcript | Out-Null }

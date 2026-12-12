@@ -84,9 +84,7 @@ internal static partial class Chrome
     }
     internal static Button Button(string text, string glyph, RoutedEventHandler onClick, bool accent = false)
     {
-        var content = Row();
-        content.Children.Add(Icon(glyph, 15, accent ? "#FAFFFC" : Muted));
-        content.Children.Add(Label(text, 13, accent ? "#FAFFFC" : Ink, true));
+        var content = ActionContent(text, glyph, accent ? "#FAFFFC" : Ink, true);
         var button = new Button { Content = content, CornerRadius = new(6), Padding = new(12, 6, 12, 6) };
         if (accent) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         button.Click += onClick;
@@ -105,7 +103,7 @@ internal static partial class Chrome
     internal static void Name(DependencyObject element, string name) => AutomationProperties.SetName(element, name);
     internal static MenuFlyoutItem Item(string title, Func<Task> action)
     {
-        var item = new MenuFlyoutItem { Text = title };
+        var item = new MenuFlyoutItem { Text = title, MinHeight = 32, UseLayoutRounding = true };
         item.Click += async (_, _) => await action();
         return item;
     }

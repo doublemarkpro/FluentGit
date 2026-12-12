@@ -8,6 +8,7 @@ namespace FluentGit;
 
 internal sealed class PaneDivider : ContentControl
 {
+    internal event Action? ResizeCompleted;
     internal PaneDivider(Grid host, bool columns, string name, Func<double> readSize, Action<double> resize)
     {
         Chrome.Name(this, name);
@@ -40,7 +41,14 @@ internal sealed class PaneDivider : ContentControl
             resize(startSize + (columns ? p.X : p.Y) - startPosition);
         };
         PointerReleased += (_, e) => { if (captured == e.Pointer.PointerId) ReleasePointerCapture(e.Pointer); };
-        PointerCaptureLost += (_, _) => captured = null;
+        PointerCaptureLost += (_, _) =>
+        {
+            if (captured == null) return;
+            captured = null;
+            ResizeCompleted?.Invoke();
+        };
+        GotFocus += (_, _) => { if (FocusState == FocusState.Keyboard) handle.Background = Chrome.Brush(Chrome.Green); };
+        LostFocus += (_, _) => handle.Background = Background;
         PointerEntered += (_, _) => handle.Background = Chrome.Brush(Chrome.Line);
         PointerExited += (_, _) => handle.Background = Background;
         KeyDown += (_, e) =>
@@ -48,6 +56,7 @@ internal sealed class PaneDivider : ContentControl
             int step = e.Key == (columns ? VirtualKey.Left : VirtualKey.Up) ? -12 : e.Key == (columns ? VirtualKey.Right : VirtualKey.Down) ? 12 : 0;
             if (step == 0) return;
             resize(readSize() + step);
+            ResizeCompleted?.Invoke();
             e.Handled = true;
         };
     }

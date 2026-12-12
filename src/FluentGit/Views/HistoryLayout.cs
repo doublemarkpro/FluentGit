@@ -16,6 +16,27 @@ public sealed partial class HistoryView
     private bool _verticalLayout;
     private double _historyHeightShare = 1.05 / 2.05, _historyWidthShare = .34;
 
+    private ColumnDefinition _inspectorFiles = null!, _inspectorDiff = null!;
+    private PaneDivider _inspectorDivider = null!;
+    internal void BindLayout(WorkspaceLayout layout, Action save)
+    {
+        _historyWidthShare = layout.HistoryWidth;
+        _historyHeightShare = layout.HistoryHeight;
+        _inspectorFiles.Width = Star(layout.InspectorFiles);
+        _inspectorDiff.Width = Star(1 - layout.InspectorFiles);
+        void Store()
+        {
+            layout.HistoryWidth = _historyWidthShare;
+            layout.HistoryHeight = _historyHeightShare;
+            layout.InspectorFiles = _inspectorFiles.Width.Value;
+            save();
+        }
+        _horizontalDivider.ResizeCompleted += Store;
+        _verticalDivider.ResizeCompleted += Store;
+        _inspectorDivider.ResizeCompleted += Store;
+        ApplyPaneLayout();
+    }
+
     private void ApplyPaneLayout()
     {
         bool split = !_standaloneLayout && _detailsCard.Visibility == Visibility.Visible;

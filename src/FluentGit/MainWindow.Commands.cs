@@ -93,6 +93,7 @@ internal sealed partial class MainWindow
         new(L.Text("工程"), L.Text("源码归档…"), OpenSourceArchiveAsync, true, InSimple: true),
         new(L.Text("工程"), L.Text("活动仪表盘…"), InsightsAsync, StartsSection: true),
         new(L.Text("工程"), L.Text("定时获取…"), FetchScheduleAsync),
+        new(L.Text("窗口"), L.Text("搜索标签…"), FindTabAsync, Key: VirtualKey.A, Modifiers: CtrlShift),
         new(L.Text("窗口"), L.Text("上一个标签"), () => CycleAsync(-1), Key: VirtualKey.PageUp),
         new(L.Text("窗口"), L.Text("下一个标签"), () => CycleAsync(1), Key: VirtualKey.PageDown),
         new(L.Text("视图"), L.Text("顶部标签栏"), () => SetTabPosition(false), VerticalPosition: false, StartsSection: true),
@@ -214,11 +215,14 @@ internal sealed partial class MainWindow
     private void AttachTabMenu(Button button, RepositoryPage s)
     {
         var menu = new MenuFlyout();
+        AddTabPreferences(menu, s);
         menu.Items.Add(Item(L.Text("复制仓库路径"), () => CopyPath(s)));
         menu.Items.Add(Item(L.Text("在资源管理器中打开"), () => RunAsync(L.Text("打开目录"), () => OpenFolderOrTerminalAsync(s, false))));
         menu.Items.Add(Item(L.Text("在终端中打开"), () => RunAsync(L.Text("打开终端"), () => OpenFolderOrTerminalAsync(s, true))));
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Item(L.Text("关闭其他标签"), () => { foreach (var other in sessions.Where(x => x != s && !x.IsWorking).ToArray()) Close(other); return Task.CompletedTask; }));
+        menu.Items.Add(Item(L.Text("关闭标签"), () => { if (!s.IsWorking) Close(s); return Task.CompletedTask; }));
+        menu.Items.Add(Item(L.Text("关闭其他标签"), () => CloseTabs(s, false)));
+        menu.Items.Add(Item(L.Text("关闭右侧标签"), () => CloseTabs(s, true)));
         button.ContextFlyout = menu;
         button.PointerPressed += (_, e) => { if (e.GetCurrentPoint(button).Properties.IsMiddleButtonPressed && !s.IsWorking) { e.Handled = true; Close(s); } };
     }

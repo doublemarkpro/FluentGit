@@ -13,6 +13,7 @@ internal sealed class HistoryGraph
     private sealed record Lane(string Hash, int Color);
     private List<Lane> _lanes = [];
     private int _nextColor;
+    private readonly Dictionary<(int Count, int Slot, int Color, bool Incoming), Dictionary<int, PathGeometry>> _linear = new();
     private const double Step = 13;
     private const double Mid = 18;
     private static double X(int slot) => 8 + Step * slot;
@@ -39,6 +40,16 @@ internal sealed class HistoryGraph
             after.Insert(insert++, new Lane(parent, i == 0 ? color : _nextColor++ % 6));
         }
 
+        var width = X(Math.Max(slot, Math.Max(before.Count, after.Count) - 1)) + 10;
+        // Adjacent single-lane commits all draw the same two edges. Share the immutable
+        // geometry within this view instead of allocating WinUI objects per commit.
+        var linear = parentCount == 1 && slot == 0 && before.Count <= 1 && after.Count == 1;
+        var key = (before.Count, slot, color, hasIncoming);
+        if (linear && _linear.TryGetValue(key, out var cached))
+        {
+            _lanes = after;
+            return new HistoryGraphRow(commit, cached, X(slot), color, width) { Collapsed = collapsed };
+        }
         var lines = new Dictionary<int, PathGeometry>();
         for (var i = 0; i < before.Count; i++)
         {
@@ -52,7 +63,7 @@ internal sealed class HistoryGraph
             Edge(lines, after[parentSlot].Color, X(slot), Mid, X(parentSlot), Mid * 2);
         }
         _lanes = after;
-        var width = X(Math.Max(slot, Math.Max(before.Count, after.Count) - 1)) + 10;
+        if (linear) _linear[key] = lines;
         return new HistoryGraphRow(commit, lines, X(slot), color, width) { Collapsed = collapsed };
     }
 

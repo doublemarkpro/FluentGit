@@ -48,6 +48,15 @@ internal sealed partial class RepositoryPage : Grid
     internal RepositoryPage(MainWindow window, GitRepository repo)
     {
         this.window = window; Repository = repo;
+        var layout = window.Settings.LayoutFor(repo.Root);
+        sidebarWidth = layout.SidebarWidth;
+        void SaveLayout()
+        {
+            try { window.Settings.Save(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+        history.BindLayout(layout, SaveLayout);
+        changes.BindLayout(layout, SaveLayout);
         monitor = repo.WatchChanges();
         Name = new DirectoryInfo(repo.Root).Name;
         folded.UnionWith(window.Settings.Collapsed.GetValueOrDefault(repo.Root) ?? []);
@@ -66,7 +75,7 @@ internal sealed partial class RepositoryPage : Grid
             BorderBrush = Brush(Muted), BorderThickness = new(1), CornerRadius = new(2) };
         paneIcon.Children.Add(new Border { Width = 3, HorizontalAlignment = HorizontalAlignment.Left, Background = Brush(Muted) });
         paneIcon.Children.Add(arrow);
-        var toggle = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { IsChecked = true, Content = paneIcon, Width = 32, Height = 32,
+        var toggle = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { IsChecked = !layout.SidebarHidden, Content = paneIcon, Width = 32, Height = 32,
             Padding = new(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new(0) };
         // The outlined pane already conveys the state. Keep the checked surface neutral in both themes.
         toggle.Style = (Style)Application.Current.Resources["SidebarToggleStyle"];
@@ -90,10 +99,12 @@ internal sealed partial class RepositoryPage : Grid
             navColumn.Width = new(sidebarWidth);
             window.SizeNavigation();
         });
+        divider.ResizeCompleted += () => { layout.SidebarWidth = sidebarWidth; SaveLayout(); };
         Place(workspace, divider);
         void UpdateSidebar()
         {
             navVisible = toggle.IsChecked == true;
+            if (layout.SidebarHidden == navVisible) { layout.SidebarHidden = !navVisible; SaveLayout(); }
             refFilter.Visibility = refs.Visibility = divider.Visibility = navVisible ? Visibility.Visible : Visibility.Collapsed;
             navColumn.Width = new(navVisible ? sidebarWidth : 46);
             arrow.Rotation = navVisible ? 180 : 0;

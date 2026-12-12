@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -149,7 +148,8 @@ public sealed record PublishedRelease(string Tag, bool IsNewer, Uri Page)
 
     private static bool ValidHash(string hash) => hash.Length == 64 && hash.All(Uri.IsHexDigit);
 
-    public async Task<string> DownloadAsync(HttpClient client, string directory, IProgress<int>? progress, CancellationToken token)
+    public async Task<string> DownloadAsync(HttpClient client, string directory, IProgress<int>? progress, CancellationToken token,
+        InstallerTransfer? transfer = null)
     {
         if (!IsNewer || !CanDownload) throw new InvalidOperationException();
         string name = InstallerName!;
@@ -171,51 +171,9 @@ public sealed record PublishedRelease(string Tag, bool IsNewer, Uri Page)
                 throw new InvalidDataException(L.Text("安装包 SHA256 校验失败。"));
             expected = fields[0];
         }
-        idle.CancelAfter(networkTimeout);
-        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, idle.Token).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        long? declared = response.Content.Headers.ContentLength;
-        if (response.StatusCode == HttpStatusCode.PartialContent || declared == 0 ||
-            InstallerSize > 0 && declared.HasValue && declared != InstallerSize)
-            throw new InvalidDataException(L.Text("安装包大小与发布信息不符，请重新检查更新。"));
-        var path = Path.Combine(directory, name);
-        var partial = Path.Combine(directory, Path.GetRandomFileName());
-        bool writing = false;
-        try
-        {
-            await using var source = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            long length = InstallerSize > 0 ? InstallerSize : declared ?? 0;
-            long total = 0;
-            int last = -1;
-            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
-            {
-                writing = true;
-                var buffer = new byte[81920];
-                while (true)
-                {
-                    idle.CancelAfter(networkTimeout);
-                    int n = await source.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
-                    if (n == 0) break;
-                    if (length > 0 && total + n > length)
-                        throw new InvalidDataException(L.Text("安装包大小与发布信息不符，请重新检查更新。"));
-                    await output.WriteAsync(buffer.AsMemory(0, n), token).ConfigureAwait(false);
-                    hash.AppendData(buffer, 0, n); total += n;
-                    var percent = length > 0 ? (int)Math.Min(99, total * 100d / length) : -1;
-                    if (percent != last) { progress?.Report(percent); last = percent; }
-                }
-            }
-            if (total == 0 || length > 0 && length != total)
-                throw new EndOfStreamException(L.Text("下载中断，安装包不完整。"));
-            if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(expected, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(L.Text("安装包 SHA256 校验失败。"));
-            token.ThrowIfCancellationRequested();
-            File.Move(partial, path, true);
-            writing = false;
-            progress?.Report(100);
-            return path;
-        }
-        finally { if (writing) File.Delete(partial); }
+        using var oneShot = transfer == null ? new InstallerTransfer() : null;
+        return await (transfer ?? oneShot!).TransferAsync(client, url, Path.Combine(directory, name), expected,
+            InstallerSize, progress, token).ConfigureAwait(false);
     }
 
     private static PublishedRelease Compare(string tag, string installed)

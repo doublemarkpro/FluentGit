@@ -5,6 +5,16 @@ namespace FluentGit;
 internal sealed record ActivityRepository(string Alias, bool Selected, int Color, string? HighlightColor = null, string Group = "");
 internal sealed record RecoveryOrigin(string RecoveryBranch, string OriginalBranch);
 
+internal sealed class WorkspaceLayout
+{
+    public bool SidebarHidden { get; set; }
+    public double SidebarWidth { get; set; } = 219;
+    public double HistoryHeight { get; set; } = 1.05 / 2.05;
+    public double HistoryWidth { get; set; } = .34;
+    public double InspectorFiles { get; set; } = .30;
+    public double? ChangesFiles { get; set; }
+}
+
 internal sealed class ClientSettings
 {
     public string Language { get; set; } = "zh-CN";
@@ -16,6 +26,21 @@ internal sealed class ClientSettings
     public double TreeFontSize { get; set; } = 13;
     public string DiffFontFamily { get; set; } = "Consolas";
     public double DiffFontSize { get; set; } = 12;
+    public HashSet<string> PinnedTabs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> TabColors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, WorkspaceLayout> Layouts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    internal WorkspaceLayout LayoutFor(string path)
+    {
+        if (!Layouts.TryGetValue(path, out var layout) || layout == null) Layouts[path] = layout = new();
+        layout.SidebarWidth = Math.Clamp(layout.SidebarWidth, 144, 460);
+        layout.HistoryHeight = Math.Clamp(layout.HistoryHeight, .08, .92);
+        layout.HistoryWidth = Math.Clamp(layout.HistoryWidth, .08, .92);
+        layout.InspectorFiles = Math.Clamp(layout.InspectorFiles, .05, .95);
+        if (layout.ChangesFiles.HasValue) layout.ChangesFiles = Math.Clamp(layout.ChangesFiles.Value, .05, .95);
+        return layout;
+    }
+
     public bool VerticalTabs { get; set; }
     public HashSet<string> SimpleRepositories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, RecoveryOrigin> RecoveryOrigins { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -47,7 +72,8 @@ internal sealed class ClientSettings
         string Ui, double UiSize, string Tree, double TreeSize, string Diff, double DiffSize,
         Dictionary<string, ActivityRepository> Projects, Dictionary<string, List<string>> Workspaces, bool Deduplicate,
         HashSet<string> Favorites, HashSet<string> Hidden, Dictionary<string, string> Templates, string Report,
-        Dictionary<string, string> Shortcuts);
+        Dictionary<string, string> Shortcuts, HashSet<string>? PinnedTabs = null,
+        Dictionary<string, string>? TabColors = null, Dictionary<string, WorkspaceLayout>? Layouts = null);
 
     internal async Task ExportProfileAsync(string path)
     {
@@ -56,7 +82,7 @@ internal sealed class ClientSettings
         var snapshot = new Profile(BackupSchema, Language, Theme, AccentColor, VerticalTabs, Zoom,
             InterfaceFontFamily, InterfaceFontSize, TreeFontFamily, TreeFontSize, DiffFontFamily, DiffFontSize,
             ActivityRepositories, Workspaces, DeduplicateActivity, FavoriteProjects, HiddenActivityRepositories,
-            CommitTemplates, ReportTemplate, Shortcuts);
+            CommitTemplates, ReportTemplate, Shortcuts, PinnedTabs, TabColors, Layouts);
         var temp = path + "." + Guid.NewGuid().ToString("N");
         try
         {
@@ -84,6 +110,9 @@ internal sealed class ClientSettings
             data.Templates.Any(p => p.Value == null) || data.Shortcuts.Any(p => p.Value == null)) throw InvalidProfile();
         return new ClientSettings
         {
+            PinnedTabs = new(data.PinnedTabs ?? [], StringComparer.OrdinalIgnoreCase),
+            TabColors = new(data.TabColors ?? [], StringComparer.OrdinalIgnoreCase),
+            Layouts = new(data.Layouts ?? [], StringComparer.OrdinalIgnoreCase),
             Language = data.Language, Theme = data.Theme, AccentColor = data.Accent, VerticalTabs = data.Vertical,
             Zoom = Math.Clamp(data.Zoom, 70, 160), InterfaceFontFamily = data.Ui, InterfaceFontSize = Math.Clamp(data.UiSize, 10, 24),
             TreeFontFamily = data.Tree, TreeFontSize = Math.Clamp(data.TreeSize, 8, 48),
@@ -105,6 +134,9 @@ internal sealed class ClientSettings
             s.SimpleRepositories = new(s.SimpleRepositories ?? [], StringComparer.OrdinalIgnoreCase);
             s.RecoveryOrigins = new(s.RecoveryOrigins ?? [], StringComparer.OrdinalIgnoreCase);
             s.FavoriteProjects = new(s.FavoriteProjects ?? [], StringComparer.OrdinalIgnoreCase);
+            s.PinnedTabs = new(s.PinnedTabs ?? [], StringComparer.OrdinalIgnoreCase);
+            s.TabColors = new(s.TabColors ?? [], StringComparer.OrdinalIgnoreCase);
+            s.Layouts = new(s.Layouts ?? [], StringComparer.OrdinalIgnoreCase);
             s.FetchSubscriptions ??= [];
             s.CommitTemplates ??= []; s.Shortcuts ??= []; s.ReportTemplate ??= "";
             s.Zoom = Math.Clamp(s.Zoom, 70, 160); s.Workspaces ??= []; s.Collapsed ??= []; s.PinnedRefs ??= [];

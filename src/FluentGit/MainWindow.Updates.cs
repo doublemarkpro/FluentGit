@@ -20,6 +20,7 @@ internal sealed partial class MainWindow
     {
         if (checkingForUpdates) return;
         using var cancellation = new CancellationTokenSource();
+        using var lifetime = new CancellationTokenSource();
         var ring = new ProgressRing { IsActive = true, Width = 24, Height = 24 };
         var statusText = new TextBlock { Text = L.Text("正在从 GitHub 检查更新…"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetLiveSetting(statusText, AutomationLiveSetting.Polite);
@@ -40,6 +41,8 @@ internal sealed partial class MainWindow
         var dialog = new ContentDialog { XamlRoot = frame.XamlRoot, RequestedTheme = frame.ActualTheme, Title = L.Text("检查更新"),
             Content = body, CloseButtonText = L.Text("取消") };
         PublishedRelease? release = null;
+        var transfer = new InstallerTransfer();
+        string backup = Path.Combine(ClientSettings.Folder, $"before-update-{AppVersion}-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
         DirectoryInfo? downloadFolder = null;
         string? verified = null;
         bool launchInstaller = false;
@@ -59,23 +62,26 @@ internal sealed partial class MainWindow
                 if (download && release != null)
                 {
                     downloadFolder ??= Directory.CreateTempSubdirectory("FluentGit-update-");
-                    progress.Value = 0;
+                    progress.Value = release.InstallerSize > 0 ? 100d * transfer.ResumeBytes / release.InstallerSize : 0;
                     progress.IsIndeterminate = release.InstallerSize <= 0;
                     progress.Visibility = Visibility.Visible;
-                    statusText.Text = L.Text("正在下载并校验安装包…");
+                    statusText.Text = transfer.ResumeBytes > 0 ? L.Text("正在继续下载并校验安装包…") : L.Text("正在下载并校验安装包…");
                     var meter = new Progress<int>(p =>
                     {
                         if (cancellation.IsCancellationRequested || current != attempt) return;
-                        progress.IsIndeterminate = false;
-                        progress.Value = p;
+                        progress.IsIndeterminate = p < 0;
+                        if (p >= 0) progress.Value = p;
                     });
-                    verified = await release.DownloadAsync(Releases, downloadFolder.FullName, meter, timeout.Token);
+                    verified = await release.DownloadAsync(Releases, downloadFolder.FullName, meter, timeout.Token, transfer);
                     if (cancellation.IsCancellationRequested) return;
-                    statusText.Text = L.Text("下载完成，SHA256 校验通过。");
+                    statusText.Text = L.Text("下载完成，SHA256 校验通过。") + "\n" +
+                        L.Text("启动安装前会备份配置、工作区及已保存的草稿。可通过「配置备份与导入」使用备份中的 profile.json。") + "\n" + backup;
+                    statusText.IsTextSelectionEnabled = true;
                     dialog.PrimaryButtonText = L.Text("打开安装向导");
                 }
                 else
                 {
+                    transfer.Dispose();
                     release = null;
                     dialog.Title = L.Text("检查更新");
                     statusRow.ColumnSpacing = 10;
@@ -126,7 +132,8 @@ internal sealed partial class MainWindow
                 statusText.Text = (download ? L.Text("下载安装包失败。") : L.Text("无法从 GitHub 检查更新。")) + "\n" + reason;
                 releaseLink.NavigateUri = release?.Page ?? new Uri($"https://github.com/{PublishedRelease.Repository}/releases");
                 releaseLink.Visibility = Visibility.Visible;
-                dialog.PrimaryButtonText = downloadNext ? L.Text("重新下载") : L.Text("重新检查");
+                dialog.PrimaryButtonText = !downloadNext ? L.Text("重新检查") :
+                    transfer.ResumeBytes > 0 ? L.Text("继续下载") : L.Text("重新下载");
             }
             finally
             {
@@ -147,7 +154,12 @@ internal sealed partial class MainWindow
             operation = LoadAsync(downloadNext);
         };
         dialog.Closing += (_, _) => cancellation.Cancel();
-        void OnClosed(object sender, WindowEventArgs args) { cancellation.Cancel(); dialog.Hide(); }
+        void OnClosed(object sender, WindowEventArgs args)
+        {
+            lifetime.Cancel();
+            if (!cancellation.IsCancellationRequested) dialog.Hide();
+            cancellation.Cancel();
+        }
         checkingForUpdates = true;
         Closed += OnClosed;
         try
@@ -155,8 +167,35 @@ internal sealed partial class MainWindow
             await dialog.ShowAsync();
             if (launchInstaller && verified != null)
             {
-                using var installer = Process.Start(new ProcessStartInfo(verified) { UseShellExecute = true });
-                handedOff = true;
+                try
+                {
+                    await using var locked = await transfer.LockVerifiedAsync(verified, lifetime.Token);
+                    await Task.Run(() => UpdateBackup.Create(ClientSettings.Folder, backup));
+                    await Settings.ExportProfileAsync(Path.Combine(backup, "profile.json"));
+                    lifetime.Token.ThrowIfCancellationRequested();
+                    using var installer = Process.Start(new ProcessStartInfo(verified) { UseShellExecute = true });
+                    handedOff = true;
+                    if (installer != null)
+                    {
+                        await installer.WaitForExitAsync(lifetime.Token);
+                        handedOff = false;
+                        if (installer.ExitCode is not (0 or 3010 or 1641) && frame.XamlRoot != null)
+                        {
+                            var hint = L.Text("可找回缺失的配置、工作区和草稿。已有文件不会被覆盖。备份目录") + "\n" + backup;
+                            if (await DialogAsync(L.Text("安装未完成"), hint, L.Text("恢复缺失文件")))
+                            {
+                                int restored = await Task.Run(() => UpdateBackup.RestoreMissing(backup, ClientSettings.Folder));
+                                await NoticeAsync(L.Text("恢复完成"), L.Format($"已恢复 {restored} 个文件，重启后生效。"));
+                            }
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception)
+                {
+                    if (!lifetime.IsCancellationRequested)
+                        await NoticeAsync(handedOff ? L.Text("安装未完成") : L.Text("未能启动更新，请重新检查更新。"), ex.Message);
+                }
             }
         }
         finally
@@ -170,6 +209,7 @@ internal sealed partial class MainWindow
                 {
                     try
                     {
+                        transfer.Dispose();
                         if (verified != null) File.Delete(verified);
                         downloadFolder.Delete();
                     }

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using FluentGit.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Data;
@@ -40,91 +39,41 @@ public sealed class HistoryDiffRow
     public Brush Background { get; internal set; } = HistoryVisuals.White;
     public Brush LeftBackground { get; internal set; } = HistoryVisuals.White;
     public Brush RightBackground { get; internal set; } = HistoryVisuals.White;
-    internal IReadOnlyList<DiffSpan> RemovedSpans { get; set; } = [];
-    internal IReadOnlyList<DiffSpan> AddedSpans { get; set; } = [];
+    internal Lazy<InlineChanges>? Highlights { get; init; }
+    internal IReadOnlyList<DiffSpan> RemovedSpans => Highlights?.Value.Removed ?? [];
+    internal IReadOnlyList<DiffSpan> AddedSpans => Highlights?.Value.Added ?? [];
 }
 
-internal static partial class HistoryDiff
+internal static class HistoryDiff
 {
-    [GeneratedRegex(@"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")]
-    private static partial Regex HunkHeader();
+    internal static IReadOnlyList<HistoryDiffRow> Parse(string patch, bool split, bool includeFiles = false) =>
+        ReadRows(new PatchIndex(patch, split, includeFiles), 0, int.MaxValue);
 
-    internal static IReadOnlyList<HistoryDiffRow> Parse(string patch, bool split, bool includeFiles = false)
+    internal static IReadOnlyList<HistoryDiffRow> ReadRows(PatchIndex patch, int start, int count)
     {
-        var rows = new List<HistoryDiffRow>();
-        var removals = new List<(string Number, string Text)>();
-        var additions = new List<(string Number, string Text)>();
-        int oldLine = 0, newLine = 0;
-        var inside = false;
-
-        void Flush()
+        var rows = new List<HistoryDiffRow>(Math.Min(count, patch.Count - start));
+        for (int i = start; i < patch.Count && i - start < count; i++)
         {
-            if (removals.Count == 0 && additions.Count == 0) return;
-            var unifiedOld = split ? null : new List<HistoryDiffRow>();
-            var unifiedNew = split ? null : new List<HistoryDiffRow>();
-            for (var i = 0; i < Math.Max(removals.Count, additions.Count); i++)
+            var (kind, old, current, left, right) = patch.Read(i);
+            if (kind == '@') { rows.Add(Note(left)); continue; }
+            var oldNumber = old == 0 ? "" : old.ToString();
+            var newNumber = current == 0 ? "" : current.ToString();
+            if (kind == ' ')
             {
-                var hasOld = i < removals.Count;
-                var hasNew = i < additions.Count;
-                var spans = hasOld && hasNew ? DiffTokens.Compare(removals[i].Text, additions[i].Text) : new InlineChanges([], []);
-                if (!split)
-                {
-                    if (hasOld) unifiedOld!.Add(new HistoryDiffRow { OldNumber = removals[i].Number, Text = "-" + removals[i].Text,
-                        Background = HistoryVisuals.Removed, RemovedSpans = spans.Removed });
-                    if (hasNew) unifiedNew!.Add(new HistoryDiffRow { NewNumber = additions[i].Number, Text = "+" + additions[i].Text,
-                        Background = HistoryVisuals.Added, AddedSpans = spans.Added });
-                    continue;
-                }
-                rows.Add(new HistoryDiffRow { OldNumber = hasOld ? removals[i].Number : "", NewNumber = hasNew ? additions[i].Number : "",
-                    Left = hasOld ? removals[i].Text : "", Right = hasNew ? additions[i].Text : "",
-                    RemovedSpans = spans.Removed, AddedSpans = spans.Added,
-                    LeftBackground = hasOld ? HistoryVisuals.Removed : HistoryVisuals.Canvas,
-                    RightBackground = hasNew ? HistoryVisuals.Added : HistoryVisuals.Canvas });
+                var content = left.Length == 0 ? "" : left[1..];
+                rows.Add(new() { Text = left, Left = content, Right = content, OldNumber = oldNumber, NewNumber = newNumber });
+                continue;
             }
-            if (!split) { rows.AddRange(unifiedOld!); rows.AddRange(unifiedNew!); }
-            removals.Clear();
-            additions.Clear();
+            Lazy<InlineChanges>? spans = old > 0 && current > 0 ? new(() => DiffTokens.Compare(left, right)) : null;
+            rows.Add(kind switch
+            {
+                '-' => new() { OldNumber = oldNumber, Text = "-" + left, Background = HistoryVisuals.Removed, Highlights = spans },
+                '+' => new() { NewNumber = newNumber, Text = "+" + right, Background = HistoryVisuals.Added, Highlights = spans },
+                _ => new() { OldNumber = oldNumber, NewNumber = newNumber, Left = left, Right = right, Highlights = spans,
+                    LeftBackground = old > 0 ? HistoryVisuals.Removed : HistoryVisuals.Canvas,
+                    RightBackground = current > 0 ? HistoryVisuals.Added : HistoryVisuals.Canvas }
+            });
         }
-
-        using var reader = new StringReader(patch);
-        while (reader.ReadLine() is { } line)
-        {
-            if (line.StartsWith("diff --git ", StringComparison.Ordinal))
-            {
-                Flush();
-                inside = false;
-                if (includeFiles) rows.Add(Note(line["diff --git ".Length..]));
-                continue;
-            }
-            var header = HunkHeader().Match(line);
-            if (header.Success)
-            {
-                Flush();
-                oldLine = int.Parse(header.Groups[1].Value);
-                newLine = int.Parse(header.Groups[2].Value);
-                inside = true;
-                rows.Add(Note(line));
-                continue;
-            }
-            if (!inside)
-            {
-                if (!(line.StartsWith("index ") || line.StartsWith("--- ") || line.StartsWith("+++ "))) rows.Add(Note(line));
-                continue;
-            }
-            var sign = line.Length == 0 ? ' ' : line[0];
-            if (sign == '\\') { Flush(); rows.Add(Note(line)); continue; }
-            var content = line.Length == 0 ? "" : line[1..];
-            var old = sign == '+' ? "" : (oldLine++).ToString();
-            var current = sign == '-' ? "" : (newLine++).ToString();
-            if (sign == '+') additions.Add((current, content));
-            else if (sign == '-') removals.Add((old, content));
-            else
-            {
-                Flush();
-                rows.Add(new HistoryDiffRow { Text = line, Left = content, Right = content, OldNumber = old, NewNumber = current });
-            }
-        }
-        Flush();
         return rows;
     }
 

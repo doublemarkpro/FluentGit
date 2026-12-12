@@ -22,6 +22,8 @@ public sealed partial class HistoryView : UserControl
     private CancellationToken _outerToken;
     private CancellationTokenSource? _query, _detailRead, _fileRead;
     private readonly List<GitCommit> _matches = [];
+    private HistoryGraph? _graph;
+    private List<HistoryGraphRow>? _graphRows;
     private readonly TextBox _search = new() { PlaceholderText = L.Text("搜索说明、作者、路径或哈希"), MinWidth = 100, Width = 230, MinHeight = 32 };
     private readonly ListView _history = List(HistoryTemplate());
     private readonly TextBlock _scope = Text("", 12, foreground: Muted);
@@ -216,10 +218,10 @@ public sealed partial class HistoryView : UserControl
             token.ThrowIfCancellationRequested();
             while (_canLoadMore && matches.Count < target)
             {
-                var batch = term.Length > 0 && _readCount > 0 && matches.Count == 0 ? PageSize * 4 : PageSize;
+                var batch = term.Length > 0 && _readCount > 0 && matches.Count == previousCount ? PageSize * 12 : PageSize;
                 var scope = _fileRevision ?? (_activeBranchOnly ? "HEAD" : _revision);
                 var page = await repo.HistoryAsync(scope, _readCount, batch, _fileScope, token, _directoryScope, _includeStashes,
-                    _includeTags, _includeReflog, _firstParent, hiddenRefs);
+                    _includeTags, _includeReflog, _firstParent, hiddenRefs, cachePage: _readCount < PageSize * 12 || _fileScope != null);
                 token.ThrowIfCancellationRequested();
                 var metadata = page.Where(c => (!_searchDiff || term.Length == 0) && Matches(c, term)).Select(c => c.Hash).ToHashSet();
                 var other = page.Where(c => !metadata.Contains(c.Hash));
@@ -235,7 +237,7 @@ public sealed partial class HistoryView : UserControl
                 _matches.Clear();
                 _matches.AddRange(matches);
             }
-            ShowRows(reset && !retainingRows ? selected : SelectionHashes());
+            ShowRows(reset && !retainingRows ? selected : SelectionHashes(), append: !reset);
             if (!reset && previousCount < _history.Items.Count)
                 _history.ScrollIntoView(_history.Items[previousCount], ScrollIntoViewAlignment.Leading);
             else if (keepExtent && _history.SelectedItem != null)
@@ -270,13 +272,23 @@ public sealed partial class HistoryView : UserControl
         _history.SelectedItems.Add(row);
     }
 
-    private void ShowRows(IReadOnlyList<string> selection)
+    private void ShowRows(IReadOnlyList<string> selection, bool append = false)
     {
-        var graph = new HistoryGraph();
         var filtered = _search.Text.Trim().Length > 0 || _fileScope != null;
         IReadOnlyList<GitCommit> commits = !filtered && !_firstParent && (_foldDefault || _foldOverrides.Count > 0)
             ? CommitGraphFold.Visible(_matches, Folded) : _matches;
-        var rows = commits.Select(c => graph.Add(c, filtered, _firstParent, !filtered && !_firstParent && Folded(c))).ToList();
+        // Carry the pending graph lanes across pages. Folding may rewrite earlier rows.
+        var reuse = append && _graph != null && _graphRows is { Count: > 0 } prior &&
+            ReferenceEquals(commits, _matches) && prior.Count <= commits.Count && ReferenceEquals(prior[^1].Commit, commits[prior.Count - 1]);
+        var graph = reuse ? _graph! : new HistoryGraph();
+        var rows = reuse ? new List<HistoryGraphRow>(_graphRows!) : [];
+        for (int i = rows.Count; i < commits.Count; i++)
+        {
+            var c = commits[i];
+            rows.Add(graph.Add(c, filtered, _firstParent, !filtered && !_firstParent && Folded(c)));
+        }
+        _graph = graph;
+        _graphRows = rows;
         _count.Text = rows.Count < _matches.Count ? L.Format($"{rows.Count:N0} 条可见提交 · {_matches.Count - rows.Count:N0} 条已收起") :
             _search.Text.Trim().Length == 0 ? L.Format($"{rows.Count:N0} 条提交") : L.Format($"{rows.Count:N0} 条匹配");
         var width = rows.Count > 0 ? rows.Max(row => row.LaneWidth) : 20;
@@ -286,14 +298,15 @@ public sealed partial class HistoryView : UserControl
             row.GraphWidth = width;
             row.SetColumns(_authorColumn.Visibility, _dateColumn.Visibility, _verticalLayout);
         }
-        var byHash = rows.ToLookup(row => row.Commit.Hash);
+        var selectedHashes = selection.ToHashSet();
+        var selectedRows = rows.Where(row => selectedHashes.Contains(row.Commit.Hash)).ToLookup(row => row.Commit.Hash);
         _restoringSelection = true;
         try
         {
             _history.SelectedItems.Clear();
             _history.ItemsSource = rows;
             foreach (var hash in selection)
-                if (byHash[hash].FirstOrDefault() is { } row) _history.SelectedItems.Add(row);
+                if (selectedRows[hash].FirstOrDefault() is { } row) _history.SelectedItems.Add(row);
             if (_history.SelectedItems.Count == 0 && rows.Count > 0) _history.SelectedItems.Add(rows[0]);
         }
         finally { _restoringSelection = false; }

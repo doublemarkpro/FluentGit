@@ -10,6 +10,14 @@ internal static partial class Program
         {
             IsolateGit(scratch.FullName);
             bool full = !args.Any(a => a.EndsWith("-only", StringComparison.Ordinal));
+            if (args.Contains("--release-only")) { await ReleaseAcceptance.RunAsync(); return; }
+            if (args.Contains("--benchmark-only")) { await BenchmarkAsync(scratch.FullName); return; }
+            if (full || args.Contains("--performance-only"))
+            {
+                await LayoutAsync(scratch.FullName);
+                await PerformanceAsync(scratch.FullName);
+            }
+            if (args.Contains("--performance-only")) return;
             if (full || args.Contains("--v23-only"))
             {
                 await EngineeringAsync(scratch.FullName);

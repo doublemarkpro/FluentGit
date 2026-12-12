@@ -13,6 +13,14 @@ namespace FluentGit.Views;
 
 public sealed partial class ChangesView : UserControl
 {
+    private double? fileFraction;
+    private PaneDivider _filesDivider = null!;
+    internal void BindLayout(WorkspaceLayout layout, Action save)
+    {
+        fileFraction = layout.ChangesFiles;
+        _filesDivider.ResizeCompleted += () => { layout.ChangesFiles = fileFraction; save(); };
+    }
+
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private bool _draftDirty;
     private AppWindow? _draftWindow;
@@ -69,13 +77,12 @@ public sealed partial class ChangesView : UserControl
         SubjectBox.TextChanging += (_, _) => DraftChanged();
         BodyBox.TextChanging += (_, _) => DraftChanged();
         PreviewKeyDown += ChangesKeyDown;
-        double? fileFraction = null;
         void ResizeFiles(double width)
         {
             double max = Math.Max(110, Workspace.ActualWidth - 190);
             FilesColumn.Width = new GridLength(Math.Clamp(width, Math.Min(170, max), max));
         }
-        Workspace.Children.Add(new PaneDivider(Workspace, true, L.Text("调整文件列表与差异宽度"), () => FilesColumn.ActualWidth, width =>
+        Workspace.Children.Add(_filesDivider = new PaneDivider(Workspace, true, L.Text("调整文件列表与差异宽度"), () => FilesColumn.ActualWidth, width =>
         {
             if (Workspace.ActualWidth <= 0) return;
             double fraction = width / Workspace.ActualWidth;

@@ -7,6 +7,8 @@ public sealed partial class GitRepository
 
     public async Task<IReadOnlySet<string>> HiddenGraphRefsAsync(CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
+        if (!File.Exists(GraphFilterFile)) return new HashSet<string>(StringComparer.Ordinal);
         var result = await GitProcess.RunAsync(Root, ["config", "--file", GraphFilterFile, "--null", "--get-all", GraphHiddenRefKey], token).ConfigureAwait(false);
         return result.ExitCode == 1 ? new HashSet<string>(StringComparer.Ordinal) :
             Fields(result.EnsureSuccess()).ToHashSet(StringComparer.Ordinal);

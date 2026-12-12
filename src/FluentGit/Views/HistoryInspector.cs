@@ -25,6 +25,13 @@ public sealed partial class HistoryView
     private readonly Grid _preview = new();
     private bool _split, _blame;
     private string? _patch;
+    private PatchIndex? _patchIndex;
+    private int _patchPage;
+    private readonly StackPanel _paging = new() { Orientation = Orientation.Horizontal, Spacing = 4,
+        HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
+    private readonly Button _previousPage = Icon("\uE76B", L.Text("上一段差异"));
+    private readonly Button _nextPage = Icon("\uE76C", L.Text("下一段差异"));
+    private readonly TextBlock _pageRange = Text("", 12, foreground: Muted);
     private int _currentHunk = -1;
     private HistoryFileRow? SelectedFile => _files.SelectedItem as HistoryFileRow;
     public event Action<string>? BrowseTreeRequested;
@@ -49,6 +56,8 @@ public sealed partial class HistoryView
         var body = Grid(Star(0.30), Auto, Star(0.70));
         var filesColumn = body.ColumnDefinitions[0];
         var diffColumn = body.ColumnDefinitions[2];
+        _inspectorFiles = filesColumn;
+        _inspectorDiff = diffColumn;
         var left = new Grid();
         Rows(left, new GridLength(36), Star());
         _filesLabel.Margin = new Thickness(10, 0, 2, 0);
@@ -72,6 +81,7 @@ public sealed partial class HistoryView
             filesColumn.Width = Star(fraction);
             diffColumn.Width = Star(1 - fraction);
         });
+        _inspectorDivider = divider;
         body.SizeChanged += (_, e) =>
         {
             double available = Math.Max(0, e.NewSize.Width - divider.Width);
@@ -82,12 +92,20 @@ public sealed partial class HistoryView
         Put(body, divider, col: 1);
 
         var right = new Grid();
-        Rows(right, new GridLength(36), Star());
+        Rows(right, new GridLength(36), Star(), Auto);
         var fileHeading = Grid(Star(), Auto, Auto);
         fileHeading.Padding = new Thickness(10, 0, 4, 0);
         fileHeading.Background = HistoryVisuals.Canvas;
         Put(fileHeading, _fileTitle);
-        _layout.Click += (_, _) => { _split = !_split; BindPatch(); };
+        _layout.Click += async (_, _) =>
+        {
+            if (_fileRead == null || _patch == null) return;
+            _split = !_split;
+            var token = _fileRead.Token;
+            try { await BindPatchAsync(_patch, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) { if (!token.IsCancellationRequested) ShowDiffMessage(ex.Message); }
+        };
         Put(fileHeading, _layout, col: 1);
         _fileMenu.Click += (_, _) => MakeFileMenu().ShowAt(_fileMenu);
         Put(fileHeading, _fileMenu, col: 2);
@@ -113,6 +131,12 @@ public sealed partial class HistoryView
         _diffEmpty.Margin = new Thickness(12);
         Put(_preview, _diffEmpty);
         Put(right, _preview, row: 1);
+        _previousPage.Click += (_, _) => ShowPatchPage(_patchPage - 1);
+        _nextPage.Click += (_, _) => ShowPatchPage(_patchPage + 1);
+        _paging.Children.Add(_previousPage);
+        _paging.Children.Add(_pageRange);
+        _paging.Children.Add(_nextPage);
+        Put(right, _paging, row: 2);
         Put(body, right, col: 2);
         Put(_inspector, new Border { Child = body, BorderBrush = Stroke, BorderThickness = new Thickness(0, 1, 0, 0) }, row: 1);
         Put(outer, _inspector);
@@ -227,23 +251,43 @@ public sealed partial class HistoryView
         var patch = await read;
         token.ThrowIfCancellationRequested();
         _patch = patch;
-        _layout.IsEnabled = true;
-        BindPatch();
+        await BindPatchAsync(patch, token);
     }
 
-    private void BindPatch()
+    private async Task BindPatchAsync(string patch, CancellationToken token)
     {
-        if (_patch == null) return;
-        var rows = HistoryDiff.Parse(_patch, _split);
-        if (rows.Count == 0) { ShowDiffMessage(L.Text("无文本差异")); return; }
+        _layout.IsEnabled = false;
+        var split = _split;
+        var index = await Task.Run(() => new PatchIndex(patch, split, token: token), token);
+        token.ThrowIfCancellationRequested();
+        if (index.Count == 0) { ShowDiffMessage(L.Text("无文本差异")); return; }
+        _patchIndex = index;
+        _currentHunk = -1;
         _diff.ItemTemplate = DiffTemplate(_split);
-        _diff.ItemsSource = rows;
+        ShowPatchPage(0);
         _diffEmpty.Visibility = Visibility.Collapsed;
+        _layout.IsEnabled = true;
         ToolTipService.SetToolTip(_layout, _split ? L.Text("切换到统一差异") : L.Text("切换到并排差异"));
+    }
+
+    private void ShowPatchPage(int page)
+    {
+        if (_patchIndex is not { } index || page < 0 || page * PatchIndex.PageSize >= index.Count) return;
+        _patchPage = page;
+        int start = page * PatchIndex.PageSize;
+        var rows = HistoryDiff.ReadRows(index, start, PatchIndex.PageSize);
+        _diff.ItemsSource = rows;
+        _paging.Visibility = index.Count > PatchIndex.PageSize ? Visibility.Visible : Visibility.Collapsed;
+        _previousPage.IsEnabled = start > 0;
+        _nextPage.IsEnabled = start + rows.Count < index.Count;
+        _pageRange.Text = $"{start + 1:N0}–{start + rows.Count:N0} / {index.Count:N0}";
+        if (index.Count > PatchIndex.PageSize) _diff.ScrollIntoView(rows[0], ScrollIntoViewAlignment.Leading);
     }
 
     private void ShowDiffMessage(string message)
     {
+        _patchIndex = null;
+        _paging.Visibility = Visibility.Collapsed;
         if (_images != null) { _preview.Children.Remove(_images); _images = null; }
         _diff.ItemsSource = null;
         _diffEmpty.Text = message;
@@ -252,11 +296,12 @@ public sealed partial class HistoryView
 
     private Task MoveHunkAsync(int direction)
     {
-        var hunks = _diff.Items.OfType<HistoryDiffRow>().Where(r => r.Text.StartsWith("@@ ", StringComparison.Ordinal)).ToArray();
-        if (hunks.Length > 0)
+        if (_patchIndex?.Hunks is { Count: > 0 } hunks)
         {
-            _currentHunk = Math.Clamp(_currentHunk + direction, 0, hunks.Length - 1);
-            _diff.ScrollIntoView(hunks[_currentHunk], ScrollIntoViewAlignment.Leading);
+            _currentHunk = Math.Clamp(_currentHunk + direction, 0, hunks.Count - 1);
+            var row = hunks[_currentHunk];
+            if (row / PatchIndex.PageSize != _patchPage) ShowPatchPage(row / PatchIndex.PageSize);
+            _diff.ScrollIntoView(_diff.Items[row % PatchIndex.PageSize], ScrollIntoViewAlignment.Leading);
         }
         return Task.CompletedTask;
     }

@@ -82,6 +82,9 @@ public sealed partial class GitRepository
         CancellationToken token = default)
     {
         var head = await ResolveCommitAsync(reference, token).ConfigureAwait(false);
+        var key = HasReplacementRefs ? null : HistoryContext() + '\0' + head + '\0' + path;
+        token.ThrowIfCancellationRequested();
+        if (key != null && Timelines.TryGet(key, out var cached)) return cached;
         var records = Fields(await ReadAsync(["log", "--no-show-signature", "--no-notes", "--follow", "--find-renames",
             "--name-status", "-z", "--format=%x00%H%x00%an%x00%aI%x00%s", head, "--", path], token).ConfigureAwait(false));
         var events = new List<FileEvent>();
@@ -101,7 +104,9 @@ public sealed partial class GitRepository
                 events.Add(new(hash, subject, author, date, new(records[i++], status, from)));
             }
         }
-        return events;
+        var timeline = events.AsReadOnly();
+        if (key != null) Timelines.Store(key, timeline, 320L * events.Count + records.Sum(r => 2L * r.Length));
+        return timeline;
     }
 
     public async Task<string> TimelineDiffAsync(FileEvent left, FileEvent right, CancellationToken token = default)

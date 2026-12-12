@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace FluentGit.Core;
 
@@ -66,10 +67,19 @@ public sealed partial class GitRepository
         // Work on the same snapshot of hashes as the timeline. Skip merge diffs so merged work is counted once.
         var args = new[] { "diff-tree", "--stdin", "--root", "-r", "--diff-merges=off", "--find-renames",
             "--no-ext-diff", "--no-textconv", "--format=%H", "--numstat" };
-        for (int first = 0; first < commits.Count; first += 128)
+        var prefix = HasReplacementRefs ? null : HistoryContext() + '\0';
+        var pending = new List<int>();
+        for (int i = 0; i < commits.Count; i++)
         {
-            var batch = commits.GetRange(first, Math.Min(128, commits.Count - first));
-            var indices = batch.Select((c, i) => (c.Hash, Index: first + i)).ToDictionary(p => p.Hash, p => p.Index);
+            token.ThrowIfCancellationRequested();
+            if (prefix != null && LineCounts.TryGet(prefix + commits[i].Hash, out var counts))
+                commits[i] = commits[i] with { AddedLines = counts.Added, DeletedLines = counts.Deleted };
+            else pending.Add(i);
+        }
+        for (int first = 0; first < pending.Count; first += 256)
+        {
+            var batch = pending.GetRange(first, Math.Min(256, pending.Count - first));
+            var indices = batch.ToDictionary(i => commits[i].Hash);
             var output = await ReadAsync(args, token, string.Join('\n', indices.Keys) + "\n").ConfigureAwait(false);
             using var lines = new StringReader(output);
             int index = -1;
@@ -94,6 +104,9 @@ public sealed partial class GitRepository
                 }
             }
             Save();
+            if (prefix != null)
+                foreach (var i in batch)
+                    LineCounts.Store(prefix + commits[i].Hash, (commits[i].AddedLines, commits[i].DeletedLines), 16);
         }
     }
 
@@ -106,6 +119,21 @@ public sealed partial class GitRepository
         if (revision == null) args.AddRange(["--exclude=refs/stash", "--all"]);
         else args.Add(RefArgument(revision));
         args.Add("--");
-        return Fields(await ReadAsync(args, token).ConfigureAwait(false));
+        string? key = null;
+        if (revision == null && await GraphSnapshotAsync(token).ConfigureAwait(false) is { } snapshot)
+        {
+            key = snapshot + '\0' + File.GetLastWriteTimeUtc(Path.Combine(Root, ".mailmap")).Ticks + '\0' + string.Join('\0', args);
+            if (ActivitySnapshots.TryGet(key, out var hit)) return Fields(Encoding.UTF8.GetString(hit));
+        }
+        var data = await ReadAsync(args, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (key != null && data.Length <= 12 * 1024 * 1024)
+        {
+            // Keep one compact payload, not hundreds of thousands of strings or
+            // mutable lists with per-query time zone and line count projections.
+            var bytes = Encoding.UTF8.GetBytes(data);
+            ActivitySnapshots.Store(key, bytes, bytes.Length);
+        }
+        return Fields(data);
     }
 }

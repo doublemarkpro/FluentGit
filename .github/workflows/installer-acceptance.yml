@@ -11,6 +11,19 @@ permissions:
 jobs:
   installer:
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - previous: '1.4.0'
+            sha: edbc5ac81d25e3540546a350dc959132ecbf8fbb777653a1cc91b167fa71024e
+          - previous: '1.4.2'
+            sha: 62b891d92491778531cc2643d95f613772c6b0d06d567321bc1327e09192666d
+          - previous: '1.6.0'
+            sha: d41f472d6a98fda8c15b033e20e55c6a77b802a00dd62d433e96b50ecd463133
+    env:
+      PREVIOUS: ${{ matrix.previous }}
+      PREVIOUS_SHA: ${{ matrix.sha }}
     timeout-minutes: 15
     permissions:
       # GitHub requires push access to download an unpublished release.
@@ -33,9 +46,9 @@ jobs:
           $sha = (Get-FileHash "$stage\$name").Hash.ToLowerInvariant()
           if ((Get-Content "$stage\$name.sha256" -Raw).Trim() -cne "$sha  $name") { throw 'Candidate hash mismatch' }
           Rename-Item "$stage\$name" candidate.exe
-          $old = 'FluentGit-1.4.0-win-x64-setup.exe'
-          gh release download v1.4.0 --dir $stage --pattern $old
-          if ($LASTEXITCODE -or (Get-FileHash "$stage\$old").Hash -ne 'edbc5ac81d25e3540546a350dc959132ecbf8fbb777653a1cc91b167fa71024e') { throw 'Incorrect legacy package' }
+          $old = "FluentGit-$env:PREVIOUS-win-x64-setup.exe"
+          gh release download "v$env:PREVIOUS" --dir $stage --pattern $old
+          if ($LASTEXITCODE -or (Get-FileHash "$stage\$old").Hash -ne $env:PREVIOUS_SHA) { throw 'Incorrect legacy package' }
           Rename-Item "$stage\$old" legacy.exe
           Copy-Item tests/InstallerAcceptance.ps1 $stage
           "Testing SHA256 $sha"
@@ -54,11 +67,12 @@ jobs:
           if ($LASTEXITCODE) { throw 'Could not grant access to test results' }
           $credential = [pscredential]::new("$env:COMPUTERNAME\$user", (ConvertTo-SecureString $password -AsPlainText -Force))
           Start-Service seclogon
-          foreach ($phase in 'Fresh','Migration') {
+          $phases = if ($env:PREVIOUS -eq '1.4.0') { 'Fresh','Migration' } else { 'Native' }
+          foreach ($phase in $phases) {
             if ($phase -eq 'Fresh') {
               $policy = New-Item -Path HKLM:\Software\Policies\Microsoft\Windows\Installer -Force
               New-ItemProperty -Path $policy.PSPath -Name DisableMSI -Value 2 -PropertyType DWord -Force | Out-Null
-            } else {
+            } elseif ($phase -eq 'Migration') {
               Set-ItemProperty -LiteralPath $policy.PSPath -Name DisableMSI -Value 0
             }
             $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$stage\InstallerAcceptance.ps1`" -Phase $phase"
