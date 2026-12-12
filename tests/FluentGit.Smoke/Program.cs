@@ -23,6 +23,14 @@ internal static partial class Program
                 await ProductActionsAsync(scratch.FullName);
             }
             if (args.Contains("--v26-only")) return;
+            if (full || args.Contains("--v27-only"))
+            {
+                await BuildMatrixAsync(scratch.FullName);
+                await FirmwareCompareAsync(scratch.FullName);
+                await MemoryAnalysisAsync(scratch.FullName);
+                await DeliveryAsync(scratch.FullName);
+            }
+            if (args.Contains("--v27-only")) return;
             if (args.Contains("--release-only")) { await ReleaseAcceptance.RunAsync(); return; }
             if (args.Contains("--benchmark-only")) { await BenchmarkAsync(scratch.FullName); return; }
             if (full || args.Contains("--performance-only"))

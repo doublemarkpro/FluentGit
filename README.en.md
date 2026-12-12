@@ -16,7 +16,10 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
 
-## What's in the 2.6.0 source build
+## What's in the 2.7.0 source build
+
+- **Firmware** — Run builds by board and configuration, inspect toolchain records, compare Intel HEX by address, set offsets for BIN files and navigate changed ranges. Compare MAP symbols, modules and sections against per-repository Flash and RAM budgets.
+- **Customer delivery** — Review a verified library package and add release notes. Generate a ZIP with the source commit, checksums and a matching build summary when available. Search the local delivery history and recheck package integrity.
 
 - **Product workspaces** — Group a main repository with libraries under **Projects → Product workspaces**. Capture committed revisions and submodules, compare commits, authors and files, export delivery reports, or restore to a fresh folder.
 - **Bulk operations** — Preview upstream changes before applying fast-forwards. Create matching local tags across selected repositories. Review the per-repository results in the task center.
@@ -79,6 +82,13 @@ Click **Simple mode** in the upper-right corner of an open repository. Click it 
 6. **Recover code.** Choose a commit in **Versions** and click **Recover version** to inspect the differences. The default creates a separate worktree with shared history and leaves your files in place. With a clean working tree, you can also switch this folder to a recovery branch. **Return to branch** takes you back while keeping the new commits you made on the recovery branch.
 
 **Change source encoding in an existing repository.** If only legacy sources use GB2312, enter `Legacy/*.c, Legacy/*.h`, select GB2312, insert the rules and review the affected files. Save `.gitattributes` with the corresponding sources. If earlier commits stored the original bytes, you can renormalize unchanged tracked files and review the staged diff before saving. Teammates also need a Git client that supports [working-tree-encoding](https://git-scm.com/docs/gitattributes#_working_tree_encoding).
+
+## From product baseline to delivery
+
+1. Choose a main repository and libraries under **Projects → Product workspaces** and record a baseline. It stores committed Git objects locally. Back up external LFS objects separately.
+2. Under **Firmware → Build targets**, configure boards, build tools and archive locations. Review commands before starting the selected targets. Compare BIN or Intel HEX files by address (32 MiB per side) and check the Flash and RAM budgets with a MAP file.
+3. Open **Delivery wizard**, choose a package and enter the customer, model, date and release notes. Review every artifact and the source commit. The ZIP includes all listed artifacts. Check MAP files, source paths and notes for internal information before sharing.
+4. Customer and private memo fields stay on this machine. Public release notes go in the ZIP. Search **Customer releases** to recheck a delivery against its original SHA256 digest.
 
 ## Prepare a firmware release
 

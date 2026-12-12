@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using FluentGit.Core;
 using Microsoft.UI.Xaml;
@@ -10,13 +8,6 @@ namespace FluentGit.Views;
 
 internal sealed partial class EngineeringDialogs
 {
-    private static string ProfileFor(GitRepository repo)
-    {
-        var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            Path.TrimEndingDirectorySeparator(repo.Root).ToUpperInvariant())));
-        return Path.Combine(ClientSettings.Folder, "build-profiles", key + ".json");
-    }
-
     private static async Task SavePlanAsync(string path, EngineeringBuildPlan plan, CancellationToken token)
     {
         var dir = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -31,7 +22,8 @@ internal sealed partial class EngineeringDialogs
 
     internal async Task BuildAsync(GitRepository repo)
     {
-        var profile = ProfileFor(repo);
+        var store = new BuildMatrixStore(ClientSettings.Folder);
+        var profile = store.ProjectFile(repo);
         EngineeringBuildPlan? saved = null;
         if (File.Exists(profile))
         {
@@ -113,9 +105,13 @@ internal sealed partial class EngineeringDialogs
                 log.Visibility = Visibility.Collapsed;
                 var plan = new EngineeringBuildPlan(tool, program.Text.Trim(), LinesOf(arguments), LinesOf(paths),
                     output.Text.Trim(), target.Text.Trim());
+                if (remember.IsChecked == true && BuildMatrixStore.Sensitive(plan.Arguments))
+                    throw new InvalidOperationException(L.Text("参数疑似包含密钥，未保存目标配置。"));
                 if (remember.IsChecked == true) await SavePlanAsync(profile, plan, token);
                 else if (File.Exists(profile)) File.Delete(profile);
-                var result = await repo.BuildProjectAsync(plan, archive.IsChecked == true ? version.Text.Trim() : null, token);
+                var review = await store.PrepareAsync(repo,
+                    [new MatrixTarget(L.Text("工程构建"), plan, archive.IsChecked == true ? version.Text.Trim() : null)], token);
+                var result = await store.RunAsync(review[0], token);
                 var text = string.Join("\n", new[] { result.Command.Output.Trim(), result.Command.Error.Trim() }.Where(s => s.Length > 0));
                 if (text.Length > 0)
                 {
