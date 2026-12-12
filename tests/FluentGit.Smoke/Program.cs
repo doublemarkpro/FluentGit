@@ -9,6 +9,9 @@ internal static partial class Program
         try
         {
             IsolateGit(scratch.FullName);
+            await ImportAsync(scratch.FullName);
+            if (args.Contains("--import-only")) return;
+            await AttributeRulesAsync(scratch.FullName);
             await SimpleModeAsync(scratch.FullName);
             if (args.Contains("--simple-only")) return;
             await ReleaseAcceptance.RunAsync();

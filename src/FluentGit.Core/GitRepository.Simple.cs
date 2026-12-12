@@ -48,11 +48,14 @@ public sealed partial class GitRepository
             if (!File.Exists(full) || File.GetAttributes(full).HasFlag(FileAttributes.ReparsePoint)) continue;
             await using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, true);
             int n = await stream.ReadAtLeastAsync(sample, sample.Length, false).ConfigureAwait(false);
-            if (Array.IndexOf(sample, (byte)0, 0, n) < 0 && CredentialMarker().IsMatch(Encoding.UTF8.GetString(sample, 0, n)))
+            if (ContainsCredential(sample.AsSpan(0, n)))
                 warnings.Add(path);
         }
         return warnings;
     }
+
+    internal static bool ContainsCredential(ReadOnlySpan<byte> sample) =>
+        !sample.Contains((byte)0) && CredentialMarker().IsMatch(Encoding.UTF8.GetString(sample));
 
     [GeneratedRegex("""(?i)-----BEGIN [\w ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[a-z0-9_]{20,}|\b(?:password|passwd|api[_-]?key|access[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["']?[^\s"']{4,}""")]
     private static partial Regex CredentialMarker();

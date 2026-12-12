@@ -14,6 +14,7 @@ public sealed record SimpleProject(IReadOnlyList<string> Types)
                 ".ewp" or ".eww" => "IAR",
                 ".uvprojx" or ".uvproj" or ".uvmpw" => "Keil",
                 ".ioc" or ".mxproject" => "STM32Cube",
+                ".ccsproject" or ".projectspec" or ".ccxml" => "TI CCS",
                 ".csproj" or ".slnx" or ".sln" or ".vcxproj" or ".fsproj" or ".vbproj" => "Visual Studio",
                 ".py" or ".pyw" => "Python",
                 _ => Path.GetFileName(path).ToLowerInvariant() switch
@@ -38,12 +39,24 @@ public sealed record SimpleProject(IReadOnlyList<string> Types)
             name.StartsWith(".env.", StringComparison.Ordinal) || ext is ".pem" or ".key" or ".p12" or ".pfx" or ".jks" or ".keystore" ||
             dirs.Contains(".ssh")) return SimpleFileKind.Sensitive;
         if (ext is ".bin" or ".hex" or ".s19" or ".srec" or ".uf2") return SimpleFileKind.Firmware;
+        // .project and .cproject alone are also used by non-TI Eclipse projects.
+        if (Types.Contains("TI CCS"))
+        {
+            if (dirs.Contains(".metadata") || name is "ccsobjs.opt" or "subdir_rules.mk" or "subdir_vars.mk" ||
+                ext == ".d_raw" || name.EndsWith("_linkinfo.xml", StringComparison.Ordinal))
+                return SimpleFileKind.Output;
+            if (!dirs.Overlaps(["debug", "release"]) && ext is ".mk" or ".opt") return SimpleFileKind.Project;
+            if (name is ".ccsproject" or ".project" or ".cproject" or "makefile.defs" or "makefile.init" or "makefile.targets"
+                || ext is ".ccxml" or ".projectspec" or ".cmd" or ".gel" or ".syscfg" or ".cfg" or ".cla"
+                || (dirs.Contains(".settings") && ext == ".prefs"))
+                return SimpleFileKind.Project;
+        }
         if (ext is ".o" or ".obj" or ".lst" or ".map" or ".axf" or ".elf" or ".out" or ".pdb" or ".pyc" or ".ilk" or ".log" or ".tmp" or ".bak" or ".suo" ||
             dirs.Overlaps(["node_modules", "__pycache__", ".venv", ".vs", "cmakefiles"]) ||
             (Types.Contains("Visual Studio") && dirs.Overlaps(["bin", "obj"])) ||
             (Types.Contains("Node.js") && dirs.Contains("dist")) ||
             (Types.Contains("Keil") && dirs.Overlaps(["objects", "listings"])) ||
-            (Types.Any(t => t is "IAR" or "Keil" or "STM32Cube" or "CMake") && dirs.Overlaps(["debug", "release"]) &&
+            (Types.Any(t => t is "IAR" or "Keil" or "STM32Cube" or "CMake" or "TI CCS") && dirs.Overlaps(["debug", "release"]) &&
              !IsSource(ext))) return SimpleFileKind.Output;
         if (IsSource(ext) || name is "cmakelists.txt" or "makefile" or "package.json" or "pyproject.toml" or "requirements.txt")
             return SimpleFileKind.Project;

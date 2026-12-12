@@ -252,7 +252,7 @@ internal sealed partial class MainWindow
         double room = Math.Max(0, width - leading - modeWidth);
         double fontScale = Math.Max(1, Settings.InterfaceFontSize / 14);
         bool compact = room < 820 * fontScale;
-        double commands = current?.IsSimple == true ? 0 : compact ? 6 * RepositoryPage.CompactCommandWidth + 48 : 570 * fontScale;
+        double commands = current?.IsSimple == true ? 0 : compact ? 6 * RepositoryPage.CompactCommandWidth + 80 * fontScale : 580 * fontScale;
         double fixedWidth = tabs.Padding.Left + tabs.Padding.Right + openTab.Width;
         double minimumTabWidth = Settings.VerticalTabs ? MinimumTabWidth
             : fixedWidth + MinimumTabWidth + (sessions.Count > 1 ? 2 * TabScrollButtonWidth : 0);
@@ -260,11 +260,6 @@ internal sealed partial class MainWindow
         branchHost.MaxWidth = Math.Min(190, room * .22);
         if (compactRowFits)
             branchHost.MaxWidth = Math.Min(branchHost.MaxWidth, room - minimumTabWidth - commands);
-        if (current != null)
-        {
-            current.Toolbar.DefaultLabelPosition = compact ? CommandBarDefaultLabelPosition.Collapsed : CommandBarDefaultLabelPosition.Right;
-            current.Toolbar.IsDynamicOverflowEnabled = !compactRowFits;
-        }
         // Give short branch names' unused space to the tabs once the branch has been measured.
         double branchWidth = branchHost.ActualWidth > 0 ? Math.Min(branchHost.ActualWidth, branchHost.MaxWidth) : branchHost.MaxWidth;
         tabs.MaxWidth = Settings.VerticalTabs ? 180 : current == null ? room : Math.Max(minimumTabWidth, room - branchWidth - commands);

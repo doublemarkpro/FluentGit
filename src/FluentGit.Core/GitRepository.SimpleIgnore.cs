@@ -57,6 +57,8 @@ public sealed partial class GitRepository
     public Task RestoreLocalRuleAsync(string rule, CancellationToken token = default) =>
         WriteAsync(() => { EditLocalRules([], rule); return Task.CompletedTask; }, token);
 
+    internal void AddImportExcludes(string[] patterns) => EditLocalRules(patterns, null);
+
     private void EditLocalRules(string[] add, string? remove)
     {
         var path = LocalExcludePath;

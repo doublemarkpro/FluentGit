@@ -51,6 +51,7 @@ internal sealed partial class SimpleModeView : Grid
             selected.Clear();
             known.Clear();
             customNote = receipt = selectedVersion = remote = null;
+            attributeSource = null;
             uploadOnSave = false;
         }
         state = next;
@@ -94,6 +95,7 @@ internal sealed partial class SimpleModeView : Grid
         Link("changes", L.Text("本次改动"), "\uE8C8");
         Link("history", L.Text("版本记录"), "\uE81C");
         Link("rules", L.Text("忽略规则"), "\uED1A");
+        Link("attributes", L.Text("文件属性"), "\uE943");
         Place(navigation, choices);
         var actions = Row(4);
         if (remote != null)
@@ -126,6 +128,7 @@ internal sealed partial class SimpleModeView : Grid
 
         if (tab == "history") await ShowVersionsAsync(snapshot, id, revision);
         else if (tab == "rules") ShowRules();
+        else if (tab == "attributes") ShowAttributes(snapshot);
         else
         {
             var project = await repo.DetectProjectAsync(snapshot);
@@ -138,10 +141,10 @@ internal sealed partial class SimpleModeView : Grid
 
     private static Button ActionButton(string title, string glyph, Func<Task> run, bool highlight = false)
     {
-        var content = Row(6);
-        if (glyph.Length > 0) content.Children.Add(Icon(glyph, 14, highlight ? Green : Muted));
-        content.Children.Add(Label(title, 13, highlight ? Green : Ink, highlight));
+        var content = ActionContent(title, glyph, highlight ? Green : Ink, highlight);
         var button = Flat(title, content, run);
+        button.VerticalContentAlignment = VerticalAlignment.Center;
+        button.MinHeight = 32;
         button.Padding = new(7, 5, 7, 5);
         return button;
     }

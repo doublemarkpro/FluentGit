@@ -29,17 +29,13 @@ internal sealed partial class RepositoryPage : Grid
     private string? superproject;
     private readonly TextBlock head = Label("", 13, Green, true);
     private readonly ColumnDefinition navColumn = new() { Width = new(219) };
-    private readonly AppBarButton fetch = new(), pull = new(), push = new(), branch = new(), stash = new();
     private string view = "history";
     private string? revision;
     private int refreshId;
     private bool boundChanges, navVisible = true;
     private double sidebarWidth = 219;
     internal double SidebarWidth => sidebarWidth;
-    internal const double CompactCommandWidth = 32;
     internal Grid BranchIndicator { get; } = new() { ColumnSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
-    internal CommandBar Toolbar { get; } = new() { Background = Brush(CanvasColor),
-        DefaultLabelPosition = CommandBarDefaultLabelPosition.Right, IsDynamicOverflowEnabled = true };
     private RepositorySnapshot? snapshot;
     private readonly RepositoryChangeMonitor monitor;
     private RepositoryVersion lastRead;
@@ -75,28 +71,7 @@ internal sealed partial class RepositoryPage : Grid
         // The outlined pane already conveys the state. Keep the checked surface neutral in both themes.
         toggle.Style = (Style)Application.Current.Resources["SidebarToggleStyle"];
         head.TextLineBounds = TextLineBounds.Tight;
-        Toolbar.Resources["AppBarThemeCompactHeight"] = 40d;
-        void Command(AppBarButton button, string title, string glyph, Func<Task> action)
-        {
-            button.Label = title; button.Icon = Icon(glyph); button.Click += async (_, _) => await action();
-            ToolTipService.SetToolTip(button, title);
-            void Fit(DependencyObject _, DependencyProperty __) => button.MaxWidth =
-                Toolbar.DefaultLabelPosition == CommandBarDefaultLabelPosition.Collapsed && !(Toolbar.IsOpen && button.IsInOverflow) ? CompactCommandWidth : double.PositiveInfinity;
-            Toolbar.RegisterPropertyChangedCallback(CommandBar.DefaultLabelPositionProperty, Fit);
-            Toolbar.RegisterPropertyChangedCallback(CommandBar.IsOpenProperty, Fit);
-            button.RegisterPropertyChangedCallback(AppBarButton.IsInOverflowProperty, Fit);
-            Toolbar.PrimaryCommands.Add(button);
-        }
-        Command(fetch, L.Text("获取"), "\uEBD3", FetchSelectedAsync);
-        Command(pull, L.Text("拉取"), "\uE896", () => SyncAsync(false));
-        Command(push, L.Text("推送"), "\uE898", () => SyncAsync(true));
-        Command(branch, L.Text("新建分支"), BranchGlyph, NewBranchAsync);
-        Command(stash, L.Text("储藏"), "\uE7B8", StashAsync);
-        var refresh = new AppBarButton();
-        Command(refresh, L.Text("刷新"), "\uE72C", RefreshSafelyAsync);
-        ToolTipService.SetToolTip(fetch, L.Text("从远程下载提交并更新远程跟踪分支"));
-        ToolTipService.SetToolTip(refresh, L.Text("重新读取本地仓库状态（F5）"));
-        ExtraCommands(Toolbar);
+        BuildToolbar();
         workspace.ColumnDefinitions.Add(navColumn); workspace.ColumnDefinitions.Add(StarCol());
         var side = new Grid(); side.RowDefinitions.Add(AutoRow()); side.RowDefinitions.Add(StarRow());
         Chrome.Name(refFilter,L.Text("筛选引用"));
@@ -206,8 +181,8 @@ internal sealed partial class RepositoryPage : Grid
         if (head.Text.Length > 30) head.Text = head.Text[..27] + "…";
         ToolTipService.SetToolTip(head, state.Branch);
         var activeBranch = state.Branches.FirstOrDefault(b => b.Current);
-        pull.Label = activeBranch?.Behind > 0 ? L.Format($"拉取 ↓{activeBranch.Behind}") : L.Text("拉取");
-        push.Label = activeBranch?.Ahead > 0 ? L.Format($"推送 ↑{activeBranch.Ahead}") : L.Text("推送");
+        pull.Rename(activeBranch?.Behind > 0 ? L.Format($"拉取 ↓{activeBranch.Behind}") : L.Text("拉取"));
+        push.Rename(activeBranch?.Ahead > 0 ? L.Format($"推送 ↑{activeBranch.Ahead}") : L.Text("推送"));
         if (activeBranch?.UpstreamGone == true) head.Text += " ⚠";
         fetch.IsEnabled = state.Remotes.Count > 0;
         push.IsEnabled = fetch.IsEnabled && !state.Detached && state.HasHead;

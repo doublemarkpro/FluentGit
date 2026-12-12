@@ -46,7 +46,7 @@ internal sealed partial class MainWindow
         }
         Place(actions, ActionCard(L.Text("打开本地仓库"), L.Text("选择已有的 Git 仓库目录"), "\uE8E5", OpenFolderAsync));
         Place(actions, ActionCard(L.Text("克隆仓库"), L.Text("从远程地址下载到本机"), "\uE896", () => CreateAsync(true)), column: 1);
-        Place(actions, ActionCard(L.Text("新建仓库"), L.Text("在本地目录初始化 Git"), "\uE8F4", () => CreateAsync(false)), row: 1);
+        Place(actions, ActionCard(L.Text("新建仓库"), L.Text("导入已有工程或初始化 Git"), "\uE8F4", () => CreateAsync(false)), row: 1);
         Place(actions, ActionCard(L.Text("提交统计"), L.Text("查看跨仓库的时间线、日历和提交热力图"), "\uE787", ShowDevelopmentActivityAsync), row: 1, column: 1);
         body.Children.Add(actions);
 

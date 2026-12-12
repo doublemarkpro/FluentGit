@@ -19,7 +19,7 @@ UninstallDisplayIcon={app}\FluentGit.exe
 VersionInfoVersion={#BuildVersion}
 VersionInfoProductTextVersion={#VersionLabel}
 OutputBaseFilename=FluentGit-{#VersionLabel}-win-x64-setup
-Compression=lzma2/fast
+Compression=lzma2/max
 SolidCompression=yes
 SetupLogging=yes
 RestartApplications=no
@@ -45,7 +45,9 @@ zh.CloseApp=请关闭正在运行的 FluentGit，再重试升级。
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.mui,*.pdb"; Flags: ignoreversion recursesubdirs
+Source: "{#PublishDir}\en-us\*.mui"; DestDir: "{app}\en-us"; Flags: ignoreversion
+Source: "{#PublishDir}\zh-CN\*.mui"; DestDir: "{app}\zh-CN"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\FluentGit"; Filename: "{app}\FluentGit.exe"; WorkingDir: "{app}"

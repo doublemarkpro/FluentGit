@@ -271,10 +271,9 @@ internal sealed partial class MainWindow : Window
         bool simple = current?.IsSimple == true;
         commandHost.Child = simple ? null : current?.Toolbar;
         modeButton.Visibility = current is { Repository.IsBare: false } ? Visibility.Visible : Visibility.Collapsed;
-        var content = Row(6);
-        content.Children.Add(Icon("\uE8BE", 15, simple ? Green : Muted));
-        content.Children.Add(Label(L.Text("简易模式"), 13, simple ? Green : Ink, simple));
-        modeButton.Content = content;
+        modeButton.Content = ActionContent(L.Text("简易模式"), "\uE8BE", simple ? Green : Ink, simple);
+        modeButton.VerticalContentAlignment = VerticalAlignment.Center;
+        modeButton.MinHeight = 32;
         modeButton.Background = Brush(simple ? Tint : CanvasColor);
         string action = simple ? L.Text("切换到专业模式") : L.Text("切换到简易模式");
         Chrome.Name(modeButton, action);
@@ -352,7 +351,8 @@ internal sealed partial class MainWindow : Window
     {
         var operation = StartActivity(label);
         busyCount++;
-        if (showProgress) { BeginProgress(); status.Text = label; message.IsOpen = false; }
+        if (showProgress || message.IsOpen && message.Title == L.Format($"{label}失败")) message.IsOpen = false;
+        if (showProgress) { BeginProgress(); status.Text = label; }
         try { await work(); operation.Result = L.Text("完成"); status.Text = L.Text("就绪"); }
         catch (OperationCanceledException) { operation.Result = L.Text("已取消"); status.Text = L.Format($"已取消{label}"); }
         catch (Exception ex)
@@ -422,8 +422,47 @@ internal sealed partial class MainWindow : Window
             try { if (await PickFolderAsync() is string folder) path.Text = folder; }
             catch (Exception e) { path.PlaceholderText = e.Message; }
         });
+        var dialog = new ContentDialog { XamlRoot = frame.XamlRoot, RequestedTheme = frame.ActualTheme, Content = fields,
+            Title = clone ? L.Text("克隆仓库") : L.Text("新建 Git 仓库"), CloseButtonText = L.Text("取消"),
+            PrimaryButtonText = clone ? L.Text("克隆") : L.Text("创建") };
+        bool import = false;
+        if (!clone)
+        {
+            var link = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new(12, 10, 12, 10),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var row = Views.HistoryVisuals.Grid(GridLength.Auto, new(1, GridUnitType.Star), GridLength.Auto);
+            row.ColumnSpacing = 10;
+            Place(row, Icon("\uE8E5", 19, Green));
+            var caption = new StackPanel { Spacing = 2 };
+            caption.Children.Add(Label(L.Text("导入已有工程"), 15, Green, true));
+            var desc = Label(L.Text("简易模式 · 选择文件、设置编码并保存首个版本"), 12, Muted);
+            desc.TextWrapping = TextWrapping.Wrap;
+            caption.Children.Add(desc);
+            Place(row, caption, column: 1);
+            Place(row, Icon("\uE76C", 12), column: 2);
+            link.Content = row;
+            Chrome.Name(link, L.Text("导入已有工程"));
+            link.Click += (_, _) => { import = true; dialog.Hide(); };
+            fields.Children.Add(link);
+            fields.Children.Add(new Border { Background = Brush(Line), Height = 1 });
+            fields.Children.Add(Label(L.Text("直接初始化"), 14, Ink, true));
+        }
         fields.Children.Add(path); fields.Children.Add(browse); if (!clone) fields.Children.Add(ignore);
-        if (!await DialogAsync(clone ? L.Text("克隆仓库") : L.Text("新建 Git 仓库"), fields, clone ? L.Text("克隆") : L.Text("创建"))) return;
+        var result = await dialog.ShowAsync();
+        if (import)
+        {
+            var wizard = new Views.ImportWizard(this, frame.XamlRoot, frame.ActualTheme, path.Text.Trim());
+            if (await wizard.ShowAsync() is not { } opened) return;
+            if (wizard.Created)
+            {
+                Settings.SimpleRepositories.Add(opened.Root);
+                Settings.Save();
+            }
+            await OpenRepositoryAsync(opened);
+            if (wizard.Created && current?.Repository == opened) await current.ShowAsync("history");
+            return;
+        }
+        if (result != ContentDialogResult.Primary) return;
         var target = path.Text.Trim();
         if (!Path.IsPathFullyQualified(target)) throw new ArgumentException(L.Text("请输入完整的目标目录路径。"));
         if (clone && string.IsNullOrWhiteSpace(url.Text)) throw new ArgumentException(L.Text("请输入源仓库地址。"));

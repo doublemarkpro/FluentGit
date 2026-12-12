@@ -4,7 +4,7 @@
 
 FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the graph to see exactly what changed, or switch to the working tree to stage just the lines you want in your next commit. FluentGit uses your local Git installation and shares the working tree and index with your terminal and editor.
 
-[Download 1.5.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.5.0/FluentGit-1.5.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.5.0/FluentGit-1.5.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[Download 1.6.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v1.6.0/FluentGit-1.6.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v1.6.0/FluentGit-1.6.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit in English and dark mode, showing the TrailNotes commit graph, a merged branch and the Python diff for the selected commit](docs/screenshots/history-en.png)
 
@@ -16,14 +16,27 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
 
+## Import an existing project
+
+Open **Repository center → New repository → Import existing project**. Selecting a repository or a folder inside one offers to open it with its history and branches intact. Choose **Initialize directly** to start an empty repository.
+
+1. **Select a project.** Browse to an existing folder or paste its path and scan. FluentGit respects existing ignore rules and skips nested repositories and links. You can cancel before creation without changing the project.
+2. **Select files.** Expand groups to review individual files. Build output and firmware start unchecked. **Share with project** appends ignore patterns to `.gitignore`. **This computer only** uses `.git/info/exclude`. Possible credentials are excluded locally. Review the selection for other private files.
+3. **Check encoding.** Preview Chinese text using its current encoding. For a GB2312 `Legacy/` directory alongside UTF-8 `Tests/`, keep **Detected legacy sources** and review the paths in `.gitattributes`. Check the suggestion, especially for extended GBK characters. **Keep original encoding** adds no conversion rules.
+4. **Create and save.** Confirm the file count, message, name and email. FluentGit creates a local `main` branch with the first commit and opens **Versions** in simple mode. To share the work later, add a remote and confirm the upload.
+
+![Reviewing Chinese source code and proposed .gitattributes rules in a TI CCS project](docs/screenshots/import-en.png)
+
 ## Simple mode
 
 Click **Simple mode** in the upper-right corner of an open repository. Click it again to return to pro mode. FluentGit remembers the choice locally for each repository. Existing repositories start in pro mode after the upgrade.
 
-1. **Review changes.** Click a file name to preview its diff and use the checkboxes to select files. FluentGit recognizes IAR, Keil, STM32Cube, CMake, Visual Studio, Node.js and Python projects. Build output and firmware start unchecked.
+1. **Review changes.** Click a file name to preview its diff and use the checkboxes to select files. FluentGit recognizes TI CCS, IAR, Keil, STM32Cube, CMake, Visual Studio, Node.js and Python projects. Build output and firmware start unchecked.
 2. **Ignore generated files.** Ignore a new file or select multiple build outputs. Optionally include future files of the same type in the same folders. Remove these local `info/exclude` entries under **Ignore rules**. Files on disk and the shared `.gitignore` stay untouched.
 3. **Save a version.** Review or edit the suggested message, then click **Save version** to create a local Git commit. Other staged changes are preserved. Use pro mode for partially staged files, conflicts or a merge in progress.
 4. **Review and upload.** **Versions** shows commits, files and diffs for the current branch. Choose **Upload** or **Upload after saving** to review the destination and all pending versions before sending them. If the remote has commits missing locally, the upload stops and your local versions stay intact.
+
+**Change source encoding in an existing repository.** If only legacy sources use GB2312, enter `Legacy/*.c, Legacy/*.h`, select GB2312, insert the rules and review the affected files. Save `.gitattributes` with the corresponding sources. If earlier commits stored the original bytes, you can renormalize unchanged tracked files and review the staged diff before saving. Teammates also need a Git client that supports [working-tree-encoding](https://git-scm.com/docs/gitattributes#_working_tree_encoding).
 
 ## Features
 

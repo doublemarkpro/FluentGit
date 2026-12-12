@@ -64,6 +64,24 @@ internal static partial class Chrome
     }
 
     internal static StackPanel Row(double spacing = 8) => new() { Orientation = Orientation.Horizontal, Spacing = spacing, VerticalAlignment = VerticalAlignment.Center };
+    // Center the ink box rather than the font's line box (which includes baseline padding).
+    internal static Grid ActionContent(string title, string glyph, string color = Ink, bool bold = false)
+    {
+        var grid = new Grid { ColumnSpacing = glyph.Length > 0 ? 6 : 0, MinHeight = 20,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        grid.ColumnDefinitions.Add(AutoCol());
+        grid.ColumnDefinitions.Add(AutoCol());
+        if (glyph.Length > 0)
+        {
+            var icon = Icon(glyph, 15, color == Ink ? Muted : color);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            Place(grid, icon);
+        }
+        var caption = Label(title, 13, color, bold);
+        caption.TextLineBounds = TextLineBounds.Tight;
+        Place(grid, caption, column: 1);
+        return grid;
+    }
     internal static Button Button(string text, string glyph, RoutedEventHandler onClick, bool accent = false)
     {
         var content = Row();

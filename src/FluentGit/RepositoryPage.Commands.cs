@@ -162,20 +162,15 @@ internal sealed partial class RepositoryPage
         foreach (var b in s.Branches) yield return (b.Name, () => NavigateAsync("history", FullRef(b)));
         foreach (var t in s.Tags) yield return (t, () => NavigateAsync("history","refs/tags/"+t));
     }
-    private void ExtraCommands(CommandBar bar)
+    private void ExtraCommands(MenuFlyout menu)
     {
-        void Add(string label, Func<Task> action)
-        {
-            var button = new AppBarButton { Label = label };
-            button.Click += async (_, _) => await action();
-            bar.SecondaryCommands.Add(button);
-        }
+        void Add(string label, Func<Task> action) => menu.Items.Add(Item(label, action));
         Add(L.Text("比较两个版本…"), CompareHeadAsync);
         if (!Repository.IsBare) Add(L.Text("交互式变基…"), RebaseAsync);
-        bar.SecondaryCommands.Add(new AppBarSeparator());
+        menu.Items.Add(new MenuFlyoutSeparator());
         Add(L.Text("添加远程仓库…"), AddRemoteAsync);
         Add(L.Text("提交者身份…"), EditIdentityAsync);
-        bar.SecondaryCommands.Add(new AppBarSeparator());
+        menu.Items.Add(new MenuFlyoutSeparator());
         Add(L.Text("在资源管理器中打开"), () => window.RunAsync(L.Text("打开目录"), () =>
         {
             Process.Start(new ProcessStartInfo(Repository.Root) { UseShellExecute = true }); return Task.CompletedTask;
