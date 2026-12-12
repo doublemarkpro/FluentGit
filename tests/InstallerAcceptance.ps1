@@ -41,9 +41,14 @@ function RemoveInstalled {
     Check ((Run $uninstall '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART') -eq 0) 'Uninstaller completed'
     Check (!(Test-Path $arp) -and !(Test-Path "$folder\FluentGit.exe") -and !(Test-Path $desktop)) 'Registration, binaries and shortcut removed'
 }
+# The standard account may inherit a module search path without Get-FileHash.
+# These are tiny, fixed JSON fixtures. Compare their exact bytes across upgrades.
+function Get-FixtureBytes([string]$Path) {
+    return [Convert]::ToBase64String([IO.File]::ReadAllBytes($Path))
+}
 function CheckProfile {
     foreach ($item in $fixtures.GetEnumerator()) {
-        Check ((Get-FileHash -LiteralPath $item.Key).Hash -eq $item.Value) "Preserved $($item.Key)"
+        Check ((Get-FixtureBytes $item.Key) -ceq $item.Value) "Preserved $($item.Key)"
     }
 }
 try {
@@ -62,7 +67,7 @@ try {
         $file = Join-Path $data $example.Key
         [void][IO.Directory]::CreateDirectory((Split-Path $file))
         [IO.File]::WriteAllText($file, $example.Value)
-        $fixtures[$file] = (Get-FileHash -LiteralPath $file).Hash
+        $fixtures[$file] = Get-FixtureBytes $file
     }
     if ($Phase -eq 'Fresh') {
         Check ((Run "$stage\legacy.exe" "/S /D=$folder") -eq 1625) 'System policy blocked the actual MSI installer'
