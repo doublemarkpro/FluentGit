@@ -45,7 +45,7 @@ internal static partial class Program
         foreach (var job in review)
         {
             var result = await store.RunAsync(job);
-            Check(result.Package is { } package && package.Manifest.Commit == commit && package.Manifest.Target == job.Hardware &&
+            Check(result.Package is { } package && package.Manifest.Origin == "build" && package.Manifest.Commit == commit && package.Manifest.Target == job.Hardware &&
                 package.Manifest.Version == job.ArchiveVersion && File.Exists(Path.Combine(package.DirectoryPath, job.Hardware + ".bin")),
                 "reviewed immutable invocation creates a matching firmware package for " + job.Hardware);
         }

@@ -51,7 +51,7 @@ public sealed partial class HistoryView : UserControl
         var heading = Grid(Auto, Star(), Auto, Auto, Auto);
         UiText.BindHeaderHeight(heading);
         _back.Visibility = Visibility.Collapsed;
-        _back.Click += async (_, _) => { _fileScope = _fileRevision = _jumpLabel = null; _directoryScope = false; await QueryAsync(reset: true); };
+        _back.Click += async (_, _) => { _firmwareOnly = false; _fileScope = _fileRevision = _jumpLabel = null; _directoryScope = false; await QueryAsync(reset: true); };
         Put(heading, _back);
         var titles = Grid(Auto, Star());
         titles.ColumnSpacing = 9; titles.Margin = new(0, 0, 8, 0);
@@ -205,20 +205,23 @@ public sealed partial class HistoryView : UserControl
         _count.Text = L.Text("正在读取…");
         _title.Text = _fileScope is null ? L.Text("提交历史") : _directoryScope ? L.Text("目录历史") : L.Text("文件历史");
         _scope.Text = _fileScope ?? _jumpLabel ?? (_activeBranchOnly ? L.Text("当前分支") : _revision ?? "");
+        if (_firmwareOnly) _scope.Text = (L.Text("固件") + "  " + _scope.Text).Trim();
         _scope.Visibility = _scope.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         ToolTipService.SetToolTip(_scope, _scope.Text);
         ToolTipService.SetToolTip(_title, _scope.Text.Length == 0 ? L.Text("全部引用") : null);
-        _back.Visibility = _fileScope is null && _jumpLabel is null ? Visibility.Collapsed : Visibility.Visible;
+        _back.Visibility = !_firmwareOnly && _fileScope is null && _jumpLabel is null ? Visibility.Collapsed : Visibility.Visible;
         var term = _search.Text.Trim();
         var target = keepExtent ? Math.Max(PageSize, previousCount) : matches.Count + PageSize;
         try
         {
             if (debounce) await Task.Delay(240, token);
+            if (reset) await ReadFirmwareAsync(repo, token);
             var hiddenRefs = await repo.HiddenGraphRefsAsync(token);
             token.ThrowIfCancellationRequested();
             while (_canLoadMore && matches.Count < target)
             {
-                var batch = term.Length > 0 && _readCount > 0 && matches.Count == previousCount ? PageSize * 12 : PageSize;
+                if (_firmwareOnly && _firmware.Count == 0) { _canLoadMore = false; break; }
+                var batch = (_firmwareOnly || term.Length > 0) && _readCount > 0 && matches.Count == previousCount ? PageSize * 12 : PageSize;
                 var scope = _fileRevision ?? (_activeBranchOnly ? "HEAD" : _revision);
                 var page = await repo.HistoryAsync(scope, _readCount, batch, _fileScope, token, _directoryScope, _includeStashes,
                     _includeTags, _includeReflog, _firstParent, hiddenRefs, cachePage: _readCount < PageSize * 12 || _fileScope != null);
@@ -229,7 +232,9 @@ public sealed partial class HistoryView : UserControl
                 token.ThrowIfCancellationRequested();
                 _readCount += page.Count;
                 _canLoadMore = page.Count == batch;
-                matches.AddRange(page.Where(c => metadata.Contains(c.Hash) || paths.Contains(c.Hash)));
+                matches.AddRange(page.Where(c => (!_firmwareOnly || _firmware.ContainsKey(c.Hash)) &&
+                    (metadata.Contains(c.Hash) || paths.Contains(c.Hash))));
+                if (_firmwareOnly && matches.Count >= _firmware.Count) _canLoadMore = false;
                 if (term.Length > 0) _count.Text = L.Format($"已检索 {_readCount:N0} 条提交");
             }
             if (retainingRows)
@@ -242,7 +247,7 @@ public sealed partial class HistoryView : UserControl
                 _history.ScrollIntoView(_history.Items[previousCount], ScrollIntoViewAlignment.Leading);
             else if (keepExtent && _history.SelectedItem != null)
                 _history.ScrollIntoView(_history.SelectedItem);
-            _empty.Text = term.Length > 0 ? L.Text("没有匹配的提交") : L.Text("尚无提交");
+            _empty.Text = _firmwareOnly ? L.Text("没有匹配的固件记录。") : term.Length > 0 ? L.Text("没有匹配的提交") : L.Text("尚无提交");
             _empty.Visibility = _matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             _more.Visibility = _canLoadMore ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -274,7 +279,7 @@ public sealed partial class HistoryView : UserControl
 
     private void ShowRows(IReadOnlyList<string> selection, bool append = false)
     {
-        var filtered = _search.Text.Trim().Length > 0 || _fileScope != null;
+        var filtered = _firmwareOnly || _search.Text.Trim().Length > 0 || _fileScope != null;
         IReadOnlyList<GitCommit> commits = !filtered && !_firstParent && (_foldDefault || _foldOverrides.Count > 0)
             ? CommitGraphFold.Visible(_matches, Folded) : _matches;
         // Carry the pending graph lanes across pages. Folding may rewrite earlier rows.
@@ -285,7 +290,9 @@ public sealed partial class HistoryView : UserControl
         for (int i = rows.Count; i < commits.Count; i++)
         {
             var c = commits[i];
-            rows.Add(graph.Add(c, filtered, _firstParent, !filtered && !_firstParent && Folded(c)));
+            var row = graph.Add(c, filtered, _firstParent, !filtered && !_firstParent && Folded(c));
+            row.FirmwareCount = _firmware.GetValueOrDefault(c.Hash)?.Sum(e => e.Manifest.Artifacts.Length) ?? 0;
+            rows.Add(row);
         }
         _graph = graph;
         _graphRows = rows;
@@ -328,6 +335,16 @@ public sealed partial class HistoryView : UserControl
         MenuItem(menu, L.Text("复制提交哈希"), () => { Copy(c.Hash); return Task.CompletedTask; });
         MenuItem(menu, L.Text("复制提交说明"), () => { Copy(c.Subject + (c.Body.Length == 0 ? "" : "\n\n" + c.Body)); return Task.CompletedTask; });
         MenuItem(menu, L.Text("查看提交详情"), CommitInfoAsync);
+        if (AttachFirmware != null && !IsStash(c))
+        {
+            MenuItem(menu, L.Text("关联已有固件…"), () => AttachAsync(c));
+            MenuItem(menu, L.Text("查看关联固件"), () =>
+            {
+                ShowInspector(true);
+                DisplayFirmware(c, true);
+                return Task.CompletedTask;
+            });
+        }
         if (!_standaloneLayout) MenuItem(menu, L.Text("在独立窗口查看此提交"), OpenCommitWindowAsync);
         if (c.Parents.Count > 1 && !_firstParent && _fileScope == null && _search.Text.Trim().Length == 0)
             MenuItem(menu, Folded(c) ? L.Text("展开此合并  →") : L.Text("收起此合并  ←"), () => SetFolded(!Folded(c)));

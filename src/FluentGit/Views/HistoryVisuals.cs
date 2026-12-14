@@ -129,14 +129,26 @@ internal static class HistoryVisuals
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Visibility="{Binding CompactVisibility}">
               <TextBlock Text="{Binding Subject}" ui:UiText.BaseSize="13" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Subject}"/>
               <Grid ColumnSpacing="5">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Border Grid.Column="2" Padding="4,0" CornerRadius="4" VerticalAlignment="Center" Visibility="{Binding FirmwareVisibility}" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <FontIcon Glyph="&#xE7B8;" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                    <TextBlock Text="{Binding FirmwareBadge}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                  </StackPanel>
+                </Border>
                 <TextBlock Text="{Binding Reference}" MaxWidth="92" Visibility="{Binding ReferenceVisibility}" ui:UiText.BaseSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
                 <TextBlock Grid.Column="1" Text="{Binding Metadata}" ui:UiText.BaseSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
               </Grid>
             </StackPanel>
             <Grid Grid.Column="1" ColumnSpacing="8" Visibility="{Binding TableVisibility}">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Grid ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Border Grid.Column="2" Padding="6,2" CornerRadius="4" VerticalAlignment="Center" Visibility="{Binding FirmwareVisibility}" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <FontIcon Glyph="&#xE7B8;" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                    <TextBlock Text="{Binding FirmwareBadge}" ui:UiText.BaseSize="12" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                  </StackPanel>
+                </Border>
                 <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="5,1" MaxWidth="135" VerticalAlignment="Center" Visibility="{Binding ReferenceVisibility}">
                   <TextBlock Text="{Binding Reference}" ui:UiText.BaseSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
                 </Border>

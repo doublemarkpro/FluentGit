@@ -5,6 +5,12 @@ namespace FluentGit;
 
 internal sealed partial class MainWindow
 {
+    private Task ImportFirmwareBatchAsync() => current == null ? Task.CompletedTask :
+        new EngineeringDialogs(this, frame.XamlRoot, frame.ActualTheme).BatchAsync(current.Repository);
+
+    private Task MigrateFirmwareAsync() => current == null ? Task.CompletedTask :
+        new EngineeringDialogs(this, frame.XamlRoot, frame.ActualTheme).MigrationAsync(current.Repository);
+
     private Task OpenSourceArchiveAsync() => current is not { } session ? Task.CompletedTask :
         new EngineeringDialogs(this, frame.XamlRoot, frame.ActualTheme).SourceAsync(session.Repository);
 

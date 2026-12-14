@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using FluentGit.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -95,7 +96,10 @@ internal sealed partial class MainWindow
         new(L.Text("工程"), L.Text("源码归档…"), OpenSourceArchiveAsync, true, InSimple: true),
         new(L.Text("工程"), L.Text("活动仪表盘…"), InsightsAsync, StartsSection: true),
         new(L.Text("工程"), L.Text("定时获取…"), FetchScheduleAsync),
-        new(L.Text("固件管理"), L.Text("固件版本库…"), OpenFirmwareCatalogAsync),
+        new(L.Text("固件管理"), L.Text("固件版本库…"), OpenFirmwareCatalogAsync, InSimple: true),
+        new(L.Text("固件管理"), L.Text("关联已有固件…"), OpenFirmwareReleaseAsync, true, InSimple: true),
+        new(L.Text("固件管理"), L.Text("批量导入历史固件…"), ImportFirmwareBatchAsync, true, InSimple: true),
+        new(L.Text("固件管理"), L.Text("备份与迁移固件库…"), MigrateFirmwareAsync, true, InSimple: true),
         new(L.Text("固件管理"), L.Text("多目标构建…"), BuildMatrixAsync, true, WorktreeOnly: true, InSimple: true),
         new(L.Text("固件管理"), L.Text("HEX / BIN 对比…"), CompareFirmwareAsync, StartsSection: true),
         new(L.Text("固件管理"), L.Text("MAP 分析与预算…"), MemoryAnalysisAsync, true, InSimple: true),
@@ -143,7 +147,12 @@ internal sealed partial class MainWindow
                     choice.Click += async (_, _) => await RunAsync(cmd.Text, cmd.Execute);
                     item = choice;
                 }
-                else item = Item(cmd.Text, () => RunAsync(cmd.Text, cmd.Execute));
+                else item = Item(cmd.Text, () => RunAsync(cmd.Text, async () =>
+                {
+                    var revision = EngineeringCatalog.Revision;
+                    await cmd.Execute();
+                    if (revision != EngineeringCatalog.Revision && current != null) await current.RefreshFirmwareAsync();
+                }));
                 if (cmd.Key != VirtualKey.None)
                     item.KeyboardAcceleratorTextOverride = Shortcut(cmd).Text;
                 menu.Items.Add(item); menuItems.Add((item, cmd));

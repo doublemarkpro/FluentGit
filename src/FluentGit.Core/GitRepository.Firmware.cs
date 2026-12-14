@@ -12,6 +12,8 @@ public sealed record FirmwareManifest(int Format, string Project, string Target,
     bool TaggedAtExport, DateTimeOffset CreatedUtc, FirmwareArtifact[] Artifacts)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Origin { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FirmwareNotesBase? NotesBase { get; init; }
 }
 public sealed record FirmwarePackage(string DirectoryPath, FirmwareManifest Manifest, bool HasLocalTag);
@@ -147,7 +149,7 @@ public sealed partial class GitRepository
         => ExportFirmwareAsync(source, version, target, inputs, destination, null, progress, token);
 
     public async Task<FirmwarePackage> ExportFirmwareAsync(FirmwareSource source, string version, string target,
-        IReadOnlyList<string> inputs, string destination, FirmwareReleaseNotes? notes, IProgress<string>? progress, CancellationToken token)
+        IReadOnlyList<string> inputs, string destination, FirmwareReleaseNotes? notes, IProgress<string>? progress, CancellationToken token, bool built = false)
     {
         token.ThrowIfCancellationRequested();
         var commit = source.Commit;
@@ -199,7 +201,7 @@ public sealed partial class GitRepository
                 artifacts.Add(new(FirmwareReleaseNotes.FileName, content.Length, Convert.ToHexStringLower(SHA256.HashData(content))));
             }
             var manifest = new FirmwareManifest(1, new DirectoryInfo(Root).Name, target, version, commit, tagged,
-                DateTimeOffset.UtcNow, artifacts.ToArray()) { NotesBase = notes?.NotesBase };
+                DateTimeOffset.UtcNow, artifacts.ToArray()) { NotesBase = notes?.NotesBase, Origin = built ? "build" : "manual" };
             var json = JsonSerializer.SerializeToUtf8Bytes(manifest, FirmwareJson);
             await File.WriteAllBytesAsync(Path.Combine(staging.FullName, ManifestName), json, token).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(staging.FullName, ChecksumsName), FirmwareChecksums(json, manifest), token).ConfigureAwait(false);

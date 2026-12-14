@@ -6,16 +6,16 @@ using System.Text.RegularExpressions;
 
 namespace FluentGit.Core;
 
-public enum MapGroup { Functions, Modules, Sections }
+public enum MapGroup { Functions, Modules, Sections, Variables }
 public sealed record MapDelta(string Name, long? Before, long? After)
 {
     public long Change => (After ?? 0) - (Before ?? 0);
 }
 
-public sealed class LinkerMap
+public sealed partial class LinkerMap
 {
     private const long Limit = 64 * 1024 * 1024;
-    private readonly Dictionary<string, long>[] _items = [new(), new(), new()];
+    private readonly Dictionary<string, long>[] _items = [new(), new(), new(), new()];
     public string Format { get; private set; } = "";
     public EngineeringMemory? Totals { get; private set; }
     public IReadOnlyDictionary<string, long> Items(MapGroup group) => _items[(int)group];
@@ -76,6 +76,14 @@ public sealed class LinkerMap
     {
         token.ThrowIfCancellationRequested();
         var report = new LinkerMap { Totals = EngineeringMemory.Parse(file, text) };
+        if (text.Contains("IAR Universal Linker", StringComparison.OrdinalIgnoreCase) &&
+            text.Contains("MSP430", StringComparison.OrdinalIgnoreCase))
+        {
+            report.ReadXlink(text, token);
+            if (report.Totals == null && report._items.All(t => t.Count == 0))
+                throw new InvalidDataException(L.Text("没有可识别的 MAP 用量或尺寸表。"));
+            return report;
+        }
         bool gnu = text.Contains("Linker script and memory map", StringComparison.OrdinalIgnoreCase);
         bool memory = false, linked = false;
         string? pending = null;
@@ -185,6 +193,8 @@ public sealed class LinkerMap
             if (ordered.All(a => banks.Values.Any(b => a.Start >= b.Origin && a.End - b.Origin <= b.Length)))
                 report.Totals = new(file, "GNU ld", Bytes("FLASH"), Bytes("RAM"));
         }
+        if (banks.TryGetValue("FLASH", out var flashBank)) report.FlashCapacity = checked((long)flashBank.Length);
+        if (banks.TryGetValue("RAM", out var ramBank)) report.RamCapacity = checked((long)ramBank.Length);
         if (report.Totals != null) report.Format = report.Totals.Format;
         if (report.Totals == null && report._items.All(t => t.Count == 0))
             throw new InvalidDataException(L.Text("没有可识别的 MAP 用量或尺寸表。"));
@@ -192,7 +202,7 @@ public sealed class LinkerMap
     }
 }
 
-public sealed record MemoryBudget(long Flash = 0, long Ram = 0)
+public sealed record MemoryBudget(long Flash = 0, long Ram = 0, int WarningPercent = 0)
 {
     public bool OverFlash(EngineeringMemory? used) => Flash > 0 && used?.Flash > Flash;
     public bool OverRam(EngineeringMemory? used) => Ram > 0 && used?.Ram > Ram;
@@ -206,12 +216,12 @@ public sealed record MemoryBudget(long Flash = 0, long Ram = 0)
         var path = Location(profile, root);
         if (!File.Exists(path)) return new();
         var saved = JsonSerializer.Deserialize<MemoryBudget>(await File.ReadAllBytesAsync(path).ConfigureAwait(false));
-        return saved is { Flash: >= 0, Ram: >= 0 } ? saved : throw new InvalidDataException(L.Text("无效的内存预算。"));
+        return saved is { Flash: >= 0, Ram: >= 0, WarningPercent: >= 0 and <= 100 } ? saved : throw new InvalidDataException(L.Text("无效的内存预算。"));
     }
 
     public async Task SaveAsync(string profile, string root)
     {
-        if (Flash < 0 || Ram < 0) throw new ArgumentOutOfRangeException(nameof(Flash));
+        if (Flash < 0 || Ram < 0 || WarningPercent is < 0 or > 100) throw new ArgumentOutOfRangeException(nameof(Flash));
         string path = Location(profile, root);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

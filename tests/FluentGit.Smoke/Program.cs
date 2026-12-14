@@ -10,6 +10,8 @@ internal static partial class Program
         {
             IsolateGit(scratch.FullName);
             bool full = !args.Any(a => a.EndsWith("-only", StringComparison.Ordinal));
+            if (full || args.Contains("--v28-only")) await TraceAcceptanceAsync(scratch.FullName);
+            if (args.Contains("--v28-only")) return;
             if (full || args.Contains("--v25-only"))
             {
                 await SafetyAsync(scratch.FullName);

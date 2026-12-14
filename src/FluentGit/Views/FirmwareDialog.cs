@@ -29,7 +29,7 @@ internal sealed class FirmwareDialog
     private readonly CancellationTokenSource lifetime = new();
 
     internal FirmwareDialog(MainWindow window, XamlRoot root, GitRepository repo, RepositorySnapshot snapshot,
-        IReadOnlyList<GitCommit> commits, FirmwareSource? head)
+        IReadOnlyList<GitCommit> commits, FirmwareSource? head, GitCommit? selected = null)
     {
         this.repo = repo;
         var form = new StackPanel { Spacing = 8, Margin = new(0, 0, 14, 0) };
@@ -55,6 +55,8 @@ internal sealed class FirmwareDialog
         if (head != null) choices.Add(($"HEAD  ·  {head.Commit[..9]}  {commits.FirstOrDefault(c => c.Hash == head.Commit)?.Subject}", head.Commit, null));
         choices.AddRange(snapshot.Tags.Select(t => (L.Text("标签") + "  ·  " + t, (string?)null, (string?)t)));
         choices.AddRange(commits.Where(c => c.Hash != head?.Commit).Select(c => ($"{c.ShortHash}  {c.Subject}", (string?)c.Hash, (string?)null)));
+        if (selected != null && !choices.Any(c => c.Hash == selected.Hash))
+            choices.Add(($"{selected.ShortHash}  ·  {selected.Subject}", selected.Hash, null));
         choices.Add((L.Text("输入完整提交哈希…"), null, null));
         source.ItemsSource = choices.Select(c => c.Text).ToArray();
         fields.Children.Add(source);
@@ -85,7 +87,8 @@ internal sealed class FirmwareDialog
         };
         version.TextChanged += (_, _) => { feedback.Text = ""; Validate(); };
         output.TextChanged += (_, _) => { feedback.Text = ""; Validate(); };
-        source.SelectedIndex = 0;
+        source.SelectedIndex = selected == null ? 0 : choices.FindIndex(c => c.Hash == selected.Hash);
+        source.IsEnabled = selected == null;
         var pair = new Grid { ColumnSpacing = 10 };
         pair.ColumnDefinitions.Add(StarCol()); pair.ColumnDefinitions.Add(StarCol());
         Place(pair, version); Place(pair, target, column: 1);

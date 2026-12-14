@@ -76,6 +76,7 @@ internal sealed partial class EngineeringDialogs
             }
             Detail(entry.Manifest.Project + "  ·  " + entry.Manifest.Version, true);
             if (entry.Manifest.Target.Length > 0) Detail(L.Text("硬件型号") + "  " + entry.Manifest.Target);
+            Detail(EngineeringCatalog.Origin(entry.Manifest));
             Detail(entry.Manifest.Commit);
             Detail(L.Text("上次校验") + "  " + entry.VerifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
             Detail(entry.Package.DirectoryPath);

@@ -40,7 +40,7 @@ public sealed partial class HistoryView
     {
         var outer = new Grid();
         Rows(_inspector, Auto, Star());
-        var top = Grid(Star(), Auto, Auto);
+        var top = Grid(Star(), Auto, Auto, Auto);
         top.Padding = new Thickness(12, 8, 8, 8);
         top.ColumnSpacing = 4;
         var caption = new StackPanel { Spacing = 2 };
@@ -48,9 +48,14 @@ public sealed partial class HistoryView
         caption.Children.Add(_byline);
         Put(top, caption);
         _commitInfo.Click += async (_, _) => await CommitInfoAsync();
-        Put(top, _commitInfo, col: 1);
+        _firmwareToggle.Click += (_, _) =>
+        {
+            if (Selected is { } commit) DisplayFirmware(commit, _firmwarePane.Visibility != Visibility.Visible);
+        };
+        Put(top, _firmwareToggle, col: 1);
+        Put(top, _commitInfo, col: 2);
         _commitActions.Click += (_, _) => CommitMenu()?.ShowAt(_commitActions);
-        Put(top, _commitActions, col: 2);
+        Put(top, _commitActions, col: 3);
         Put(_inspector, top);
 
         var body = Grid(Star(0.30), Auto, Star(0.70));
@@ -138,7 +143,9 @@ public sealed partial class HistoryView
         _paging.Children.Add(_nextPage);
         Put(right, _paging, row: 2);
         Put(body, right, col: 2);
-        Put(_inspector, new Border { Child = body, BorderBrush = Stroke, BorderThickness = new Thickness(0, 1, 0, 0) }, row: 1);
+        _changesPane.Child = body;
+        Put(_inspector, _changesPane, row: 1);
+        Put(_inspector, _firmwarePane, row: 1);
         Put(outer, _inspector);
         _inspectEmpty.HorizontalAlignment = HorizontalAlignment.Center;
         Put(outer, _inspectEmpty);
@@ -159,6 +166,8 @@ public sealed partial class HistoryView
         _inspectEmpty.Text = _selection.Count > 2 ? L.Text("保留两条提交以比较差异") : L.Text("选择一条提交以查看详情");
         if (!show || _repository is not { } repo) return;
         var commit = _selection[0].Commit;
+        _firmwareToggle.Visibility = !comparing && AttachFirmware != null && !IsStash(commit) ? Visibility.Visible : Visibility.Collapsed;
+        DisplayFirmware(commit, false);
         var target = comparing ? _selection[1].Commit : null;
         _commitInfo.Visibility = _commitActions.Visibility = comparing ? Visibility.Collapsed : Visibility.Visible;
         _subject.Text = target == null ? commit.Subject : L.Format($"比较提交  {commit.ShortHash} → {target.ShortHash}");

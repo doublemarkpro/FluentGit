@@ -104,7 +104,7 @@ public sealed partial class GitRepository
                     throw new InvalidOperationException(L.Format($"产物为空或构建期间未更新，请重新构建：{relative}"));
             }
             var package = await ExportFirmwareAsync(source, archiveVersion, plan.Hardware,
-                locked.Select(f => f.Name).ToArray(), plan.Destination, token: token).ConfigureAwait(false);
+                locked.Select(f => f.Name).ToArray(), plan.Destination, null, null, token, built: true).ConfigureAwait(false);
             return new(result, package, null);
         }
         catch (Exception e) when (e is InvalidOperationException or IOException or GitException or ArgumentException or UnauthorizedAccessException)

@@ -109,6 +109,7 @@ internal sealed partial class SimpleModeView : Grid
         Link("history", L.Text("版本记录"), "\uE81C");
         Link("rules", L.Text("忽略规则"), "\uED1A");
         Link("attributes", L.Text("文件属性"), "\uE943");
+        if (tab == "memory") Link("memory", L.Text("内存分析"), "\uE9D9");
         Place(navigation, choices);
         var actions = Row(4);
         var original = ReturnBranch(snapshot);
@@ -184,6 +185,11 @@ internal sealed partial class SimpleModeView : Grid
         };
 
         if (tab == "history") await ShowVersionsAsync(snapshot, id, revision);
+        else if (tab == "memory")
+        {
+            var memory = await window.MemoryPageAsync(repo);
+            if (generation == id) body.Child = memory;
+        }
         else if (tab == "rules") ShowRules();
         else if (tab == "attributes") ShowAttributes(snapshot);
         else

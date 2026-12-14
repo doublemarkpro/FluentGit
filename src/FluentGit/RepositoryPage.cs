@@ -115,6 +115,8 @@ internal sealed partial class RepositoryPage : Grid
         toggle.Checked += (_, _) => UpdateSidebar();
         toggle.Unchecked += (_, _) => UpdateSidebar();
         UpdateSidebar();
+        history.AttachFirmware = window.AttachFirmwareAsync;
+        history.Loaded += async (_, _) => await history.RefreshFirmwareAsync();
         history.RepositoryChanged += async (_, _) => await RefreshSafelyAsync();
         changes.RepositoryChanged += async (_, _) => await window.RunAsync(L.Text("刷新引用"), () => RefreshAsync(reloadView: view != "changes"));
         history.BrowseTreeRequested += async hash => await NavigateAsync("files", hash);
@@ -156,6 +158,7 @@ internal sealed partial class RepositoryPage : Grid
         history.FocusSearch();
     }
 
+    internal Task RefreshFirmwareAsync() => view == "history" && !IsSimple ? history.RefreshFirmwareAsync() : Task.CompletedTask;
     internal Task RefreshSafelyAsync() => IsWorking ? Task.CompletedTask : window.RunAsync(L.Text("刷新仓库"), () => RefreshAsync(), showProgress: true);
     internal void StopMonitoring() { StopSnapshots(); monitor.Dispose(); browser.CancelPreview(); simple?.CancelPreview(); }
     internal string SavedView => view;
@@ -227,6 +230,11 @@ internal sealed partial class RepositoryPage : Grid
             panel.Content = changes;
             if (boundChanges) await changes.RefreshAsync(fresh);
             else { await changes.SetRepositoryAsync(Repository, fresh); boundChanges = true; }
+        }
+        else if (view == "memory")
+        {
+            var memory = await window.MemoryPageAsync(Repository);
+            if (view == "memory") panel.Content = memory;
         }
         else if (view == "history")
         {
@@ -352,6 +360,7 @@ internal sealed partial class RepositoryPage : Grid
             if (!Repository.IsBare) Page("本地更改", "\uE70F", "changes", state.Changes.Count.ToString());
             Page("文件树", "\uE8B7", "files");
             Page("引用日志", "\uE823", "reflog");
+            Page("内存分析", "\uE9D9", "memory");
             Page("仓库概览", "\uE9F9", "summary");
             Page("子模块与扩展", "\uE912", "tools");
             Page("拉取请求", BranchGlyph, "requests");

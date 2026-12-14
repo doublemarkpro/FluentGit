@@ -32,6 +32,7 @@ public sealed partial class HistoryView
             });
             menu.Items.Add(item);
         }
+        Option(L.Text("仅显示关联固件的提交"), _firmwareOnly, v => _firmwareOnly = v);
         Option(L.Text("显示标签"), _includeTags, v => _includeTags = v);
         Option(L.Text("显示贮藏"), _includeStashes, v => _includeStashes = v);
         Option(L.Text("包含引用日志（reflog）"), _includeReflog, v => _includeReflog = v);
@@ -105,6 +106,7 @@ public sealed partial class HistoryView
         {
             _fileScope = null;
             _directoryScope = false;
+            _firmwareOnly = false;
             _jumpLabel = revision;
             _fileRevision = hash;
             ClearSearch();

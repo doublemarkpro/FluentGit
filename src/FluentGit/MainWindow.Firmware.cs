@@ -9,7 +9,9 @@ namespace FluentGit;
 
 internal sealed partial class MainWindow
 {
-    private async Task OpenFirmwareReleaseAsync()
+    private Task OpenFirmwareReleaseAsync() => AttachFirmwareAsync(null);
+
+    internal async Task AttachFirmwareAsync(GitCommit? selected)
     {
         if (current is not { } session) return;
         var repo = session.Repository;
@@ -17,7 +19,7 @@ internal sealed partial class MainWindow
         var commits = await repo.HistoryAsync(take: 100, includeStashes: false);
         var head = snapshot.HasHead ? await repo.PinFirmwareSourceAsync("HEAD") : null;
         if (current != session) return;
-        var editor = new FirmwareDialog(this, frame.XamlRoot, repo, snapshot, commits, head);
+        var editor = new FirmwareDialog(this, frame.XamlRoot, repo, snapshot, commits, head, selected);
         if (await editor.OpenAsync() is not { } package) return;
 
         var manifest = package.Manifest;

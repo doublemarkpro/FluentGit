@@ -97,6 +97,9 @@ public sealed class HistoryGraphRow : System.ComponentModel.INotifyPropertyChang
 
     public GitCommit Commit { get; }
     internal bool Collapsed { get; set; }
+    public int FirmwareCount { get; internal set; }
+    public Visibility FirmwareVisibility => FirmwareCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public string FirmwareBadge => FirmwareCount.ToString();
     public string Subject => Collapsed ? "▸  " + Commit.Subject : Commit.Subject;
     public string Author => Commit.Author;
     public string Hash => Commit.ShortHash;

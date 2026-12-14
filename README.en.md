@@ -4,7 +4,7 @@
 
 FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the graph to see exactly what changed, or switch to the working tree to stage just the lines you want in your next commit. FluentGit uses your local Git installation and shares the working tree and index with your terminal and editor.
 
-[Download 2.7.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v2.7.0/FluentGit-2.7.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v2.7.0/FluentGit-2.7.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[Download 2.8.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.0/FluentGit-2.8.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.0/FluentGit-2.8.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit in English and dark mode, showing the TrailNotes commit graph, a merged branch and the Python diff for the selected commit](docs/screenshots/history-en.png)
 
@@ -16,7 +16,10 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
 
-## What's new in 2.7.0
+## What's new in 2.8.0
+
+- **Memory analysis** — Inspect Flash, RAM, reserved stack space, variables and address ranges in the repository sidebar. IAR MSP430 XLINK reports now support byte limits and percentage alerts.
+- **Firmware traceability** — Link artifacts directly to historical commits, filter history, import older builds in bulk and migrate verified local archives.
 
 - **Firmware** — Run builds by board and configuration, inspect toolchain records, compare Intel HEX by address, set offsets for BIN files and navigate changed ranges. Compare MAP symbols, modules and sections against per-repository Flash and RAM budgets.
 - **Customer delivery** — Review a verified library package and add release notes. Generate a ZIP with the source commit, checksums and a matching build summary when available. Search the local delivery history and recheck package integrity.
@@ -89,6 +92,20 @@ Click **Simple mode** in the upper-right corner of an open repository. Click it 
 2. Under **Firmware → Build targets**, configure boards, build tools and archive locations. Review commands before starting the selected targets. Compare BIN or Intel HEX files by address (32 MiB per side) and check the Flash and RAM budgets with a MAP file.
 3. Open **Delivery wizard**, choose a package and enter the customer, model, date and release notes. Review every artifact and the source commit. The ZIP includes all listed artifacts. Check MAP files, source paths and notes for internal information before sharing.
 4. Customer and private memo fields stay on this machine. Public release notes go in the ZIP. Search **Customer releases** to recheck a delivery against its original SHA256 digest.
+
+## Analyze IAR MSP430 linker maps
+
+1. Open **Memory analysis** in the professional sidebar or **Firmware → MAP analysis and budgets** in either mode. Maps matching an IAR project name appear first, newest first. Check the configuration and date. Analyze the bootloader and application separately.
+2. Leave the baseline empty for a single build, or choose two maps for the same board and configuration. Click **Analyze MAP** and switch between variables, functions, modules, sections and the address layout. XLINK symbol sizes are estimates based on segment parts. Aliases count once. CSTACK reports reserved space. Measure peak runtime stack usage separately.
+3. XLINK Flash is CODE plus CONST. RAM uses DATA, excluding the separately listed absolute region. Capacity comes from the recorded linker ranges where possible. The reader also recognizes common same-directory XCL ranges and literal ICF bounds. The largest free block requires an address table that agrees with the RAM total. Complex expressions and missing tables may leave fields unavailable.
+4. Expand **Memory limits and alerts** to save byte limits and an alert percentage per repository on this PC. Zero disables that alert. Percentages use linker capacity when available and the manual limit otherwise. Archive matching MAP names with each release to see trends grouped by board and format. Reverify older archives to refresh their index.
+
+## Trace firmware in both directions
+
+- Right-click a commit in **Commit history** and select **Link existing firmware**. Add a version, optional board, files and destination. The commit is pinned without checkout or recompilation. Badges count archived files. Open **Firmware** in the inspector to see checksums and memory totals. The history menu can filter to linked commits.
+- **Firmware → Import firmware in bulk** groups BIN, HEX, ELF, OUT and MAP files by folder and base name. It suggests commits from registered SHA256 digests, matching tags or explicit IDs such as `GIT_COMMIT=abcdef012345` in the first 4 MiB of a binary. Review suggestions and resolve unknown or conflicting matches manually. Checked groups sharing a commit and version go into one archive. A manual association cannot prove build provenance.
+- In **Firmware → Firmware library**, look up a file by SHA256 and jump back to the source commit. New manifests distinguish manual links and automated builds. Legacy manifests have an unconfirmed origin. The local index leaves Git history intact.
+- Use **Firmware → Back up or migrate firmware** to copy and verify the current repository’s archives. On the new PC, restore the repository with its commits and tags. Place the backup in a permanent folder and restore from that folder. Keep the files there after reindexing.
 
 ## Prepare a firmware release
 

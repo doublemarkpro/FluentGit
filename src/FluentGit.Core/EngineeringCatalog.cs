@@ -27,6 +27,11 @@ public sealed record EngineeringMemory(string MapFile, string Format, long Flash
             Iar(@"readwrite[ \t]+data") is long data)
             return new(file, "IAR", rom + constants, data);
 
+        if (contents.Contains("IAR Universal Linker", StringComparison.OrdinalIgnoreCase) &&
+            contents.Contains("MSP430", StringComparison.OrdinalIgnoreCase) &&
+            Iar("CODE") is long program && Iar("CONST") is long constant && Iar("DATA") is long xram)
+            return new(file, "IAR XLINK · MSP430", program + constant, xram);
+
         long? Region(string name)
         {
             var row = Find(@"^[ \t]*" + name + @":[ \t]+(\d+)[ \t]+(B|KB|MB)[ \t]+\d+[ \t]+(?:B|KB|MB)\b");
@@ -61,8 +66,10 @@ public sealed record EngineeringEntry(string Root, FirmwarePackage Package, Date
 }
 
 // This is a local, rebuildable index. Nothing from the profile goes into exported firmware.
-public sealed class EngineeringCatalog(string profile)
+public sealed partial class EngineeringCatalog(string profile)
 {
+    private static long revision;
+    public static long Revision => Interlocked.Read(ref revision);
     private readonly string location = Path.Combine(Path.GetFullPath(profile), "firmware-v1");
     private static readonly JsonSerializerOptions Format = new() { IgnoreReadOnlyProperties = true };
     private static string Key(string path) => Convert.ToHexStringLower(SHA256.HashData(
@@ -97,7 +104,11 @@ public sealed class EngineeringCatalog(string profile)
         return rows.OrderByDescending(e => e.Manifest.CreatedUtc).ToArray();
     }
 
-    public void Forget(EngineeringEntry entry) => File.Delete(PathFor(entry));
+    public void Forget(EngineeringEntry entry)
+    {
+        File.Delete(PathFor(entry));
+        Interlocked.Increment(ref revision);
+    }
 
     public static async Task<string> FileDigestAsync(string path, CancellationToken token = default)
     {
@@ -122,10 +133,10 @@ public sealed class EngineeringCatalog(string profile)
             if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != art.Sha256) continue;
             try
             {
-                if (EngineeringMemory.Parse(art.Name, SourceEncodingTools.FileText(bytes, PreviewEncoding.Auto)) is { } stats)
+                if (LinkerMap.Parse(art.Name, SourceEncodingTools.FileText(bytes, PreviewEncoding.Auto), token).Totals is { } stats)
                     usage.Add(stats);
             }
-            catch (RegexMatchTimeoutException) { /* Unknown format. The verified archive can still be indexed. */ }
+            catch (Exception ex) when (ex is RegexMatchTimeoutException or InvalidDataException or OverflowException or FormatException) { /* Unknown format. The verified archive can still be indexed. */ }
         }
         var entry = new EngineeringEntry(repo.Root, package, DateTimeOffset.UtcNow, usage.ToArray());
         Directory.CreateDirectory(location);
@@ -135,6 +146,7 @@ public sealed class EngineeringCatalog(string profile)
             await File.WriteAllBytesAsync(temp, JsonSerializer.SerializeToUtf8Bytes(entry, Format), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Move(temp, PathFor(entry), true);
+            Interlocked.Increment(ref revision);
         }
         finally { File.Delete(temp); }
         return entry;
