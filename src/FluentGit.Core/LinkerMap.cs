@@ -52,9 +52,6 @@ public sealed partial class LinkerMap
     private static readonly Regex Gnu = Pattern(@"^(\s*)(\.\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)(?:\s+(.+))?$");
     private static readonly Regex Region = Pattern(@"^\s*(\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)(?:\s+\S+)?$");
     private static readonly Regex Load = Pattern(@"^load address 0x([0-9a-f]+)");
-    private static readonly Regex KeilSymbol = Pattern(@"^\s*(\S+)\s+0x[0-9a-f]+\s+(?:Thumb|ARM|A64)\s+Code\s+(\d+)\s+(.+?\.o(?:bj)?)\(");
-    private static readonly Regex KeilRegion = Pattern(@"^\s*0x[0-9a-f]+\s+(?:0x[0-9a-f]+\s+)?0x([0-9a-f]+)\s+(?:Code|Data|Zero)\s+(?:RO|RW)\s+\d+\s+(?:\*\s+)?(\S+)\s+(.+)$");
-    private static readonly Regex KeilTotal = Pattern(@"^\s*Total (ROM|RW) Size\s*\([^)]+\)\s+(\d+)\b");
     private static readonly Regex IarSymbol = Pattern(@"^\s*(\S+)\s+0x[0-9a-f']+\s+0x([0-9a-f']+)\s+Code\s+(?:Gb|Lc|Wk)\s+(\S+)");
     private static readonly Regex IarRegion = Pattern(@"^\s*(\.\S+)\s+(?:r[ow]\s+(?:code|data)|const|zero|data|uninit|inited)\s+0x[0-9a-f']+\s+0x([0-9a-f']+)\s+(\S+)");
     private static readonly Regex FunctionSection = Pattern(@"^\.(?:text[.$]|gnu\.linkonce\.t\.)(.+)$");
@@ -87,7 +84,7 @@ public sealed partial class LinkerMap
         bool gnu = text.Contains("Linker script and memory map", StringComparison.OrdinalIgnoreCase);
         bool memory = false, linked = false;
         string? pending = null;
-        long? flash = null, ram = null;
+        var keil = new ArmRegions();
         var banks = new Dictionary<string, (ulong Origin, ulong Length)>(StringComparer.OrdinalIgnoreCase);
         var allocations = new List<(ulong Start, ulong End)>();
         using var reader = new StringReader(text);
@@ -141,24 +138,8 @@ public sealed partial class LinkerMap
                 }
                 continue;
             }
-            if (KeilTotal.Match(line) is { Success: true } total)
-            {
-                if (total.Groups[1].Value == "ROM") flash = Size(total.Groups[2].Value, false);
-                else ram = Size(total.Groups[2].Value, false);
-            }
-            else if (KeilSymbol.Match(line) is { Success: true } symbol)
-            {
-                report.Format = "Keil";
-                report.Add(MapGroup.Functions, symbol.Groups[1].Value + " · " + Module(symbol.Groups[3].Value), Size(symbol.Groups[2].Value, false));
-            }
-            else if (KeilRegion.Match(line) is { Success: true } section)
-            {
-                report.Format = "Keil";
-                long bytes = Size(section.Groups[1].Value);
-                report.Add(MapGroup.Sections, section.Groups[2].Value, bytes);
-                report.Add(MapGroup.Modules, Module(section.Groups[3].Value), bytes);
-            }
-            else if (IarSymbol.Match(line) is { Success: true } entry)
+            if (keil.Read(line, report)) continue;
+            if (IarSymbol.Match(line) is { Success: true } entry)
             {
                 report.Format = "IAR";
                 report.Add(MapGroup.Functions, entry.Groups[1].Value + " · " + Module(entry.Groups[3].Value), Size(entry.Groups[2].Value));
@@ -171,8 +152,7 @@ public sealed partial class LinkerMap
                 if (block.Groups[3].Value != "-") report.Add(MapGroup.Modules, Module(block.Groups[3].Value), bytes);
             }
         }
-        if (report.Totals == null && flash != null && ram != null)
-            report.Totals = new(file, "Keil", flash.Value, ram.Value);
+        if (report.Format == "Keil") keil.Finish(report);
         if (report.Totals == null && banks.Count == 2 && banks.ContainsKey("FLASH") && banks.ContainsKey("RAM") && allocations.Count > 0)
         {
             // Distinct output sections may overlap. Count their union, and include
@@ -206,6 +186,8 @@ public sealed record MemoryBudget(long Flash = 0, long Ram = 0, int WarningPerce
 {
     public bool OverFlash(EngineeringMemory? used) => Flash > 0 && used?.Flash > Flash;
     public bool OverRam(EngineeringMemory? used) => Ram > 0 && used?.Ram > Ram;
+    public bool WarnAt(long used, long capacity) =>
+        WarningPercent > 0 && capacity > 0 && 100m * used >= (decimal)WarningPercent * capacity;
 
     private static string Location(string profile, string root) => Path.Combine(profile, "memory-v1",
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(

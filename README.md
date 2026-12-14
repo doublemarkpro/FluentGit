@@ -4,7 +4,7 @@
 
 FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点选提交图中的节点就能看到那次提交改了哪些文件，也可以切到工作区，只暂存准备提交的几行。FluentGit 调用本机 Git，和终端、编辑器共用同一份工作树与暂存区。
 
-[下载 2.8.0 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.0/FluentGit-2.8.0-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.0/FluentGit-2.8.0-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[下载 2.8.1 稳定版 · Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.1/FluentGit-2.8.1-win-x64-setup.exe) · [SHA256 校验文件](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.1/FluentGit-2.8.1-win-x64-setup.exe.sha256) · [最新稳定版发布页](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit 中文浅色界面：TrailNotes 的提交图、合并记录，以及所选提交的 Python 代码差异](docs/screenshots/history-zh.png)
 
@@ -16,9 +16,14 @@ FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点�
 
 在「文件 → 检查更新」可读取 GitHub 发布说明、下载安装包，并在 SHA256 校验通过后打开安装向导。稳定版默认只检查正式发布，可在偏好设置中启用预发布通道。1.1.1 和 1.1.2 遇到 GitHub API 限流时，稳定通道可能只显示发布页链接。可暂时将更新通道改为「稳定版和预发布版」再检查，或运行上方安装包覆盖升级。1.2.0 已修复稳定通道的安装包识别。**使用 preview.8 或 preview.9 的用户**，如果检查更新时闪退，请直接运行上方的稳定版安装包覆盖升级。
 
-## 2.8.0 稳定版
+## 2.8.1 稳定版
 
-- **内存分析**　从仓库侧栏查看 Flash、RAM、栈预留、变量排行和地址布局。新增 IAR MSP430 XLINK 支持，可按字节和百分比设置预警。
+- **Keil MAP**　修复部分 armlink 报告显示“缺少此类尺寸表”的问题。可查看 Flash 和 RAM 用量、变量排行、栈预留和内存布局。
+- **内存预警**　用量卡片标明使用的是链接容量还是手填上限。达到设定比例时，卡片变色并显示预警。
+
+## 功能速览
+
+- **内存分析**　从仓库侧栏查看 Flash、RAM、栈预留、变量排行和地址布局。支持 IAR MSP430 XLINK，可按字节和百分比设置预警。
 - **固件双向追溯**　在提交历史直接关联已有文件，筛选有固件的提交。支持批量导入、备份与迁移，从固件版本库反查源码。
 
 - **固件管理**　按硬件型号与配置串行构建，查看程序版本、参数和归档记录。按实际地址比较 Intel HEX，或为 BIN 指定偏移后逐段跳转。用 MAP 对比检查函数、模块和段大小，设置每个仓库的 Flash 与 RAM 预算。
@@ -93,12 +98,13 @@ FluentGit 是一款使用 WinUI 3 构建的 Windows 桌面 Git 客户端。点�
 3. 在「客户交付向导」选择已登记的固件，填写客户、型号、日期和更新说明。核对全部文件和来源提交后选择输出目录。ZIP 包含该版本清单中的全部文件，交付前请检查 MAP、源码路径和说明中的内部信息。
 4. 客户字段和内部备注只保留在本机记录中，更新说明会进入 ZIP。在「客户版本记录」按客户或版本搜索，重新计算 ZIP 的 SHA256 检查完整性。
 
-## 分析 IAR MSP430 的 MAP
+## 分析 Keil 和 IAR MSP430 的 MAP
 
 1. 在专业模式打开仓库侧栏的「内存分析」，也可以通过「固件管理 → MAP 分析与预算」进入。页面自动扫描工程，优先列出与 IAR 工程同名的 MAP，按修改时间排序。BootLoader 和主程序分别选择，核对构建时间和配置。
 2. 只查看当前用量时保留「不使用基准版本」。比较两次构建时，选择同一型号、同一配置的基准和目标 MAP，点「分析 MAP」。切换变量、函数、模块、段或内存布局，输入名称筛选。符号大小按链接段片估算，别名只计一次。CSTACK 是栈预留，运行时栈峰值需另行测量。
 3. XLINK 摘要中 Flash 按 CODE 加 CONST 计算，RAM 取 DATA，单列的绝对地址区不重复计入。容量优先读取 MAP 中记录的链接范围，也支持同目录工程引用的常见 XCL 和固定地址 ICF。仅在地址表与 RAM 总量吻合时计算最大连续空闲。复杂表达式或不支持的表可能无法显示。
-4. 展开「内存预算与预警」设置字节上限和预警百分比，填 0 关闭对应预警。比例优先使用链接容量，未知时使用填写的上限。配置按仓库保存在本机。将同名 MAP 随各版本归档后，可在「历史趋势」按硬件型号和格式查看变化。旧归档可在固件版本库重新校验以更新索引。
+4. Keil armlink 的 Flash 和 RAM 用量分别读取 `Total ROM Size` 和 `Total RW Size`。内存布局显示加载区、RAM 执行区及可确认的空闲空间。链接区的 `Max` 是工程配置的上限。若 Bootloader 占用了部分 Flash，请核对主程序分区的起始地址和长度。
+5. 展开「内存预算与预警」设置提醒。使用率**达到或超过**预警比例时提醒，优先按链接容量计算，未知时采用手填上限。用量**超过**手填字节上限时单独提醒。填 0 关闭对应提醒。配置按仓库保存在本机。将同名 MAP 随各版本归档后，可在「历史趋势」按硬件型号和格式查看变化。旧归档可在固件版本库重新校验以更新索引。
 
 ## 从提交追溯固件
 

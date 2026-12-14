@@ -7,19 +7,20 @@ namespace FluentGit;
 
 internal sealed partial class MainWindow
 {
-    private static Border UsageCard(string name, long bytes, long? capacity, long limit)
+    private static Border UsageCard(string name, long bytes, long? capacity, long limit, bool warning)
     {
         bool estimated = capacity is not > 0;
         if (estimated) capacity = limit;
         var card = new StackPanel { Spacing = 5 };
         var title = new Grid();
         title.ColumnDefinitions.Add(StarCol()); title.ColumnDefinitions.Add(AutoCol());
-        Place(title, Label(name, 14, Ink, true));
+        string source = estimated ? L.Text("手填上限") : L.Text("链接容量");
+        Place(title, Label(capacity > 0 ? $"{name}  ·  {source}" : name, 14, Ink, true));
         card.Children.Add(title);
         if (capacity is > 0)
         {
             var ratio = (double)bytes / capacity.Value;
-            var color = ratio >= .95 ? "#913C38" : Green;
+            var color = warning ? "#913C38" : Green;
             Place(title, Label(ratio.ToString("P2"), 16, color, true), column: 1);
             card.Children.Add(new ProgressBar { Value = Math.Min(100, ratio * 100), Foreground = Brush(color) });
             card.Children.Add(Label($"{bytes:N0} / {capacity:N0} B   ·   " +
@@ -52,10 +53,11 @@ internal sealed partial class MainWindow
 
     private static void DrawLayout(StackPanel panel, LinkerMap map)
     {
-        if (map.Layout.Count == 0) { panel.Children.Add(Label(L.Text("缺少此类尺寸表，无法比较。"))); return; }
+        if (map.Layout.Count == 0) { panel.Children.Add(Label(L.Text("此 MAP 未提供可识别的地址布局。"))); return; }
         var max = map.Layout.Max(s => s.Bytes);
+        var format = map.Format == "Keil" ? "X8" : "X5";
         foreach (var segment in map.Layout)
-            panel.Children.Add(ChartRow(segment.Name, $"0x{segment.First:X5}  –  0x{segment.Last:X5}", segment.Bytes,
+            panel.Children.Add(ChartRow(segment.Name, $"0x{segment.First.ToString(format)}  –  0x{segment.Last.ToString(format)}", segment.Bytes,
                 max, segment.Name == L.Text("未分配") ? Muted : segment.Name == "CSTACK" ? "#913C38" : Green));
     }
 

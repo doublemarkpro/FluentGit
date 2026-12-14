@@ -4,7 +4,7 @@
 
 FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the graph to see exactly what changed, or switch to the working tree to stage just the lines you want in your next commit. FluentGit uses your local Git installation and shares the working tree and index with your terminal and editor.
 
-[Download 2.8.0 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.0/FluentGit-2.8.0-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.0/FluentGit-2.8.0-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
+[Download 2.8.1 for Windows x64](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.1/FluentGit-2.8.1-win-x64-setup.exe) · [SHA256 checksum](https://github.com/doublemarkpro/FluentGit/releases/download/v2.8.1/FluentGit-2.8.1-win-x64-setup.exe.sha256) · [Latest stable release](https://github.com/doublemarkpro/FluentGit/releases/latest)
 
 ![FluentGit in English and dark mode, showing the TrailNotes commit graph, a merged branch and the Python diff for the selected commit](docs/screenshots/history-en.png)
 
@@ -16,9 +16,14 @@ FluentGit is a native WinUI 3 Git client for Windows. Select a commit in the gra
 
 Choose **File → Check for updates** to read GitHub release notes and download an update. FluentGit verifies the SHA256 checksum before offering to start the installer. Stable builds check for stable releases by default. You can opt in to previews in Preferences. In 1.1.1 and 1.1.2, GitHub API rate limits can leave the stable channel with only a release-page link. Temporarily enable preview updates and check again, or run the installer above. Version 1.2.0 fixes stable installer discovery on rate-limited connections. **If preview.8 or preview.9 closes while checking for updates**, run the stable installer above to upgrade in place.
 
-## What's new in 2.8.0
+## What's new in 2.8.1
 
-- **Memory analysis** — Inspect Flash, RAM, reserved stack space, variables and address ranges in the repository sidebar. IAR MSP430 XLINK reports now support byte limits and percentage alerts.
+- **Keil MAP support** — Fix missing size tables in armlink reports. Inspect Flash and RAM usage, ranked variables, reserved stack space and the memory layout.
+- **Memory alerts** — Usage cards show whether the percentage uses linker capacity or a manual limit. Cards change color when the alert threshold is reached.
+
+## Feature highlights
+
+- **Memory analysis** — Inspect Flash, RAM, reserved stack space, variables and address ranges in the repository sidebar. IAR MSP430 XLINK reports support byte limits and percentage alerts.
 - **Firmware traceability** — Link artifacts directly to historical commits, filter history, import older builds in bulk and migrate verified local archives.
 
 - **Firmware** — Run builds by board and configuration, inspect toolchain records, compare Intel HEX by address, set offsets for BIN files and navigate changed ranges. Compare MAP symbols, modules and sections against per-repository Flash and RAM budgets.
@@ -93,12 +98,13 @@ Click **Simple mode** in the upper-right corner of an open repository. Click it 
 3. Open **Delivery wizard**, choose a package and enter the customer, model, date and release notes. Review every artifact and the source commit. The ZIP includes all listed artifacts. Check MAP files, source paths and notes for internal information before sharing.
 4. Customer and private memo fields stay on this machine. Public release notes go in the ZIP. Search **Customer releases** to recheck a delivery against its original SHA256 digest.
 
-## Analyze IAR MSP430 linker maps
+## Analyze Keil and IAR MSP430 linker maps
 
 1. Open **Memory analysis** in the professional sidebar or **Firmware → MAP analysis and budgets** in either mode. Maps matching an IAR project name appear first, newest first. Check the configuration and date. Analyze the bootloader and application separately.
 2. Leave the baseline empty for a single build, or choose two maps for the same board and configuration. Click **Analyze MAP** and switch between variables, functions, modules, sections and the address layout. XLINK symbol sizes are estimates based on segment parts. Aliases count once. CSTACK reports reserved space. Measure peak runtime stack usage separately.
 3. XLINK Flash is CODE plus CONST. RAM uses DATA, excluding the separately listed absolute region. Capacity comes from the recorded linker ranges where possible. The reader also recognizes common same-directory XCL ranges and literal ICF bounds. The largest free block requires an address table that agrees with the RAM total. Complex expressions and missing tables may leave fields unavailable.
-4. Expand **Memory limits and alerts** to save byte limits and an alert percentage per repository on this PC. Zero disables that alert. Percentages use linker capacity when available and the manual limit otherwise. Archive matching MAP names with each release to see trends grouped by board and format. Reverify older archives to refresh their index.
+4. For Keil armlink, Flash and RAM usage come from `Total ROM Size` and `Total RW Size`. The layout shows load regions, RAM execution regions and verified free space. The linker’s `Max` reflects the configured region limit. If the bootloader reserves part of Flash, check the start address and length of the application partition.
+5. Expand **Memory limits and alerts** to save settings per repository on this PC. Percentage alerts trigger **at or above** the threshold, using linker capacity when available and the manual byte limit otherwise. A separate alert triggers when usage **exceeds** the manual byte limit. Zero disables the corresponding alert. Archive matching MAP names with each release to see trends grouped by board and format. Reverify older archives to refresh their index.
 
 ## Trace firmware in both directions
 

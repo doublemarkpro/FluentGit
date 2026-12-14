@@ -15,7 +15,7 @@ public sealed partial class LinkerMap
     private readonly List<MemorySpan> layout = [];
     public long? FlashCapacity { get; private set; }
     public long? RamCapacity { get; private set; }
-    public long StackBytes => layout.Where(s => s.Name == "CSTACK").Sum(s => s.Bytes);
+    public long StackBytes => Items(MapGroup.Sections).GetValueOrDefault(Format == "Keil" ? "STACK" : "CSTACK");
     public long? LargestRamGap { get; private set; }
     public string Device { get; private set; } = "";
     private static readonly Regex Part = Pattern(@"^\s*Relative segment,\s+address:\s*([a-f\d]+)\s*-\s*([a-f\d]+)\s+\(0x([a-f\d]+) bytes?\)");

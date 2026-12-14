@@ -21,6 +21,8 @@ jobs:
             sha: 62b891d92491778531cc2643d95f613772c6b0d06d567321bc1327e09192666d
           - previous: '1.6.0'
             sha: d41f472d6a98fda8c15b033e20e55c6a77b802a00dd62d433e96b50ecd463133
+          - previous: '2.8.0'
+            sha: ee4760abccbc139bd953479ae0ba6ef6f15f69c44f6e8796b0dfc891edc793c0
     env:
       PREVIOUS: ${{ matrix.previous }}
       PREVIOUS_SHA: ${{ matrix.sha }}

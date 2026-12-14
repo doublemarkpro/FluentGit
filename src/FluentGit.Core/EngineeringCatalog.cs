@@ -16,6 +16,11 @@ public sealed record EngineeringMemory(string MapFile, string Format, long Flash
             NumberStyles.None, CultureInfo.InvariantCulture, out var bytes) && bytes <= long.MaxValue / 4 ? bytes : null;
         Match Find(string pattern) => Regex.Match(contents, pattern, RegexOptions.IgnoreCase |
             RegexOptions.CultureInvariant | RegexOptions.Multiline, TimeSpan.FromSeconds(1));
+        // armlink pads RW to the width of ROM. Its ROM total also accounts for compressed RW data.
+        long? ArmTotal(string kind) => Value(Find(@"^[ \t]*Total[ \t]+" + kind +
+            @"[ \t]+Size[ \t]*\([^)\r\n]+\)[ \t]+([0-9]+)(?=[ \t]*(?:\(|\r?$))").Groups[1].Value);
+        if (ArmTotal("ROM") is long armRom && ArmTotal("RW") is long armRam)
+            return new(file, "Keil", armRom, armRam);
         var keil = Find(@"Program Size:\s*Code=(\d+)\s+RO-data=(\d+)\s+RW-data=(\d+)\s+ZI-data=(\d+)");
         if (keil.Success && Value(keil.Groups[1].Value) is long code && Value(keil.Groups[2].Value) is long ro &&
             Value(keil.Groups[3].Value) is long rw && Value(keil.Groups[4].Value) is long zi)

@@ -59,7 +59,7 @@ internal sealed partial class MainWindow
         var analyze = new Button { Content = L.Text("分析 MAP"), IsEnabled = false };
         var progressBar = new ProgressBar { IsIndeterminate = true, Visibility = Visibility.Collapsed };
         var analysis = new StackPanel { Spacing = 6, Visibility = Visibility.Collapsed };
-        var warning = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Warning, Title = L.Text("超出内存预算") };
+        var warning = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Warning, Title = L.Text("内存用量预警") };
         var statusText = Wrapped("");
         var totals = Wrapped("");
         ComboBox Selector(string title, bool optional)
@@ -109,7 +109,7 @@ internal sealed partial class MainWindow
         settings.Children.Add(limits);
         statusText.Text = L.Text("预算仅保存在本机，按仓库区分。填 0 关闭对应提醒。");
         settings.Children.Add(statusText);
-        settings.Children.Add(Wrapped(L.Text("比例以链接容量为准，无容量时采用手填上限。0 关闭预警。")));
+        settings.Children.Add(Wrapped(L.Text("使用率达到或超过预警比例时提醒。优先按链接容量计算，未知时按手填上限计算。用量超过字节上限时单独提醒。")));
         content.Children.Add(new Expander { Header = L.Text("内存预算与预警"), Content = settings,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         var actions = Columns(true, false);
@@ -188,7 +188,7 @@ internal sealed partial class MainWindow
             }
             previous.IsEnabled = offset > 0;
             next.IsEnabled = offset + pageSize < shown.Length;
-            range.Text = all.Length == 0 ? L.Text("缺少此类尺寸表，无法比较。") : shown.Length == 0 ?
+            range.Text = all.Length == 0 ? (single ? L.Text("此 MAP 未提供可识别的此类数据。") : L.Text("缺少此类尺寸表，无法比较。")) : shown.Length == 0 ?
                 L.Text("没有匹配项。") : $"{offset + 1:N0}–{Math.Min(offset + pageSize, shown.Length):N0} / {shown.Length:N0}";
             scroll.ChangeView(null, 0, null, true);
         }
@@ -218,23 +218,20 @@ internal sealed partial class MainWindow
         {
             var used = target?.Totals;
             summary.Children.Clear();
+            var over = new List<string>();
             if (used != null)
             {
-                Place(summary, UsageCard("Flash", used.Flash, target?.FlashCapacity, budget.Flash));
-                Place(summary, UsageCard("RAM", used.Ram, target?.RamCapacity, budget.Ram), column: 1);
-            }
-            var over = new List<string>();
-            if (budget.OverFlash(used)) over.Add($"Flash   {used!.Flash:N0} > {budget.Flash:N0} B");
-            if (budget.OverRam(used)) over.Add($"RAM   {used!.Ram:N0} > {budget.Ram:N0} B");
-            if (used != null && budget.WarningPercent > 0)
-            {
-                void Warn(string name, long count, long? capacity)
+                void ShowUsage(int column, string name, long count, long? linked, long limit, bool exceeded)
                 {
-                    if (capacity > 0 && 100d * count / capacity >= budget.WarningPercent)
+                    var capacity = linked is > 0 ? linked.Value : limit;
+                    bool reached = budget.WarnAt(count, capacity);
+                    if (exceeded) over.Add($"{name}   {count:N0} > {limit:N0} B");
+                    if (reached)
                         over.Add($"{name}   {(double)count / capacity:P2} ≥ {budget.WarningPercent}%");
+                    Place(summary, UsageCard(name, count, linked, limit, reached || exceeded), column: column);
                 }
-                Warn("Flash", used.Flash, target?.FlashCapacity ?? budget.Flash);
-                Warn("RAM", used.Ram, target?.RamCapacity ?? budget.Ram);
+                ShowUsage(0, "Flash", used.Flash, target?.FlashCapacity, budget.Flash, budget.OverFlash(used));
+                ShowUsage(1, "RAM", used.Ram, target?.RamCapacity, budget.Ram, budget.OverRam(used));
             }
             warning.Message = string.Join("   ·   ", over);
             warning.IsOpen = over.Count > 0;
@@ -287,7 +284,7 @@ internal sealed partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 messageBox.Text = string.Join("   ·   ", new[] { target.Format, target.Device,
                     currentMap.Local?.Script is { } script ? Path.GetFileName(script) : null,
-                    target.StackBytes > 0 ? $"CSTACK  {target.StackBytes:N0} B" : null,
+                    target.StackBytes > 0 ? L.Text("栈预留") + $"  {target.StackBytes:N0} B" : null,
                     target.LargestRamGap is long gap ? L.Text("最大连续空闲") + $"  {gap:N0} B" : null }.Where(s => !string.IsNullOrEmpty(s)));
                 string Total(string label, long? a, long? b) => label + "  " + (baseline != null ? Bytes(a) + " → " : "") +
                     Bytes(b) + " B" + (a != null && b != null ? $" ({Signed(b.Value - a.Value)})" : "");
